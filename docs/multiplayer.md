@@ -188,7 +188,11 @@ Each frame waits for both controllers. A press lands a few frames after it
 is made, on both machines: the joiner measures the round trip as it joins
 and picks the delay that covers it (3 frames, 50 ms, on a LAN; 9 at 100 ms
 each way), unless `coop_delay` / `RECOMP_LOCKSTEP_DELAY` names one. A slow
-machine slows the game for both.
+machine slows the game for both. The two machines are kept level: when one
+has two frames or more less slack than the other, it holds back a frame, so
+neither runs at the edge where any late packet stalls it (recompose's
+`docs/technical/lockstep.md` has the measurements; `RECOMP_LOCKSTEP_BALANCE=0`
+turns it off, `RECOMP_LOCKSTEP_STATS=1` logs how each side is doing).
 
 ### What it took in TS2
 
