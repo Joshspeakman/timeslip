@@ -1002,6 +1002,11 @@ static NSUserDefaults *domain(NSString *bundleID)
     /* what the earlier launcher saved: only what is stored, not the defaults registered above */
     NSDictionary *stored = [NSUserDefaults.standardUserDefaults persistentDomainForName:g.domainName] ?: @{};
     g_legacy_first = ![stored[@"confSaved"] boolValue];
+    /* Once the settings file is this launcher's (it saved it once), what the file leaves out is the default: not a
+     * value the domain kept from before, which a fresh portable on a Mac that ran another would otherwise inherit
+     * (its Play Together, say). */
+    if (!g_legacy_first)
+        stored = @{};
     NSString *(^b)(NSString *) = ^NSString *(NSString *k) { return c[k] ? (off_word(c[k]) ? @"0" : @"1") : nil; };   /* a yes/no line */
     NSString *(^old)(NSString *) = ^NSString *(NSString *k) { return stored[k] ? [NSString stringWithFormat:@"%@", stored[k]] : nil; };
     NSString *(^oldb)(NSString *) = ^NSString *(NSString *k) { return stored[k] ? ([stored[k] boolValue] ? @"1" : @"0") : nil; };
