@@ -1,11 +1,19 @@
-# Multiplayer: System Link for TimeSplitters 2
+# Multiplayer: System Link and online co-op
 
-Status (13 October 2026): System Link works on Windows, between copies of
-this build on one PC, on a LAN and over the internet. Since 23 November 2026
-it works on macOS and Linux too, and between them: a Mac and a Windows PC on
-one LAN, and a Windows PC and Linux (x86-64, in WSL on the same PC), each
-held a Deathmatch (the USA release; see "Between systems" below). Split-screen
-multiplayer works on all of them.
+Status (29 November 2026, v1.0.0-beta.4): System Link and online co-op work
+in both games, TimeSplitters 2 and Future Perfect, on Windows, macOS and Linux
+(Linux tested in WSL only), and between them, directly or through an online
+server. Each release's notes list what was tested for it; the dated sections
+below are measurements as they were made. Split-screen multiplayer works on
+all of them. This file is about TimeSplitters 2; Future Perfect's specifics
+are in `fp/README.md` ("Online co-op").
+
+Earlier: System Link worked on Windows from 13 October 2026, between copies
+on one PC, on a LAN and over the internet. On 23 November 2026 a Mac and a
+Windows PC on one LAN, and a Windows PC and Linux (x86-64, in WSL on the same
+PC), each held a Deathmatch (the USA release; see "Between systems" below).
+Through a server on Fly.io (v1.0.0-beta.1), Windows played online co-op and
+TimeSplitters 2's System Link with a Mac and with Linux.
 
 TimeSplitters 2 has System Link (LAN play between consoles) and no Xbox Live,
 so there is no online service to replace. The toolkit emulates the console's
@@ -18,7 +26,7 @@ to TS2.
 ## Playing
 
 The README's System Link section covers it for players: one copy hosts a
-session from the launcher's System Link tab (or `RECOMP_SYSLINK=host`), the
+session from the launcher's Play Together (or `RECOMP_SYSLINK=host`), the
 others join it (`RECOMP_SYSLINK=join RECOMP_SYSLINK_HOST=<address>`), and then
 everyone uses the game's own Arcade > System Link menu.
 
@@ -131,7 +139,7 @@ A match's load handshake, as seen on the card: at START the host sends one
 and then one each of 82, 98, 157 and 266 bytes; then both send a 76-byte
 frame about every 100 ms for the rest of the match.
 
-## Online co-op (Story, `coop` branch)
+## Online co-op
 
 System Link only ever covered Arcade, and Story co-op on the console is two
 players split-screen on one machine. Online co-op runs that split-screen game
@@ -142,7 +150,7 @@ each with their own machine's controller 1.
 
 ### Playing
 
-In the launcher's System Link tab, one player chooses **Host online co-op**
+In the launcher's Play Together, one player chooses **Host online co-op**
 and the other **Join online co-op** with the host's address (the router is
 opened on the host's side, as for System Link). Or without the launcher:
 
@@ -241,19 +249,38 @@ replay the same.
 
 ### Not done
 
-- Played by people with controllers: every run so far was a recording or a
-  script.
-- Over the real internet (simulated only), and a Mac hosting (macOS asks the
-  person at the Mac to let the game through its firewall the first time).
+- Played by people with controllers: every online run so far was a recording
+  or a script.
+- A Mac hosting a live game. A Mac has hosted only recordings replayed online,
+  through a server on the LAN (v1.0.0-beta.4); hosting directly, macOS asks
+  the person at the Mac to let the game through its firewall the first time.
+  Linux has hosted a Mac through a server (v1.0.0-beta.4).
+- Two players in different places over the internet. Through Fly.io
+  (v1.0.0-beta.1) both machines were on one LAN, connecting to the server over
+  the internet; delay and loss beyond that were simulated.
 - More than two players; a desync is reported, not repaired.
 
 ## Not done or not checked
 
-- A Mac hosting a PC (it needs macOS's firewall to allow the game's incoming
-  connections, which asks the person at the Mac the first time), Linux
-  hosting a Mac, and Linux on real hardware rather than WSL.
-- More than two systems in one session, and Mac against Linux. On one Mac
-  (23 November 2026, an M1 Pro, the USA
+- Linux on real hardware rather than WSL.
+- A Mac hosting System Link for a PC directly (it needs macOS's firewall to
+  allow the game's incoming connections, which asks the person at the Mac the
+  first time).
+- More than two systems in one session.
+- Playing against xemu or a real console. It needs the player's own
+  `XboxLANKey` in `keys.ini`. Two recompiled builds agree on an all-zero key,
+  which is why they play each other without one. Untested.
+- XLink Kai.
+- More than one player per copy (split screen over System Link). It
+  multiplies traffic, and has not been tried.
+- An intermittent exit with code `0xFFFFFFFF`, with no fault and no kernel
+  call, seen in some runs; it would end a session for everyone if it hit the
+  host. The toolkit's `[EXIT]` lines in the log name the caller if it happens
+  again.
+
+## Earlier checks (23 November 2026)
+
+- On one Mac (an M1 Pro, the USA
   release, `netplay` 51d36f3) the card works through the toolkit's POSIX path
   (the signal handler and the arm64 decoder; recompose
   `docs/technical/system-link.md`): two copies, host and join on 127.0.0.1
@@ -261,8 +288,7 @@ replay the same.
   Deathmatch on Mexican Mission at 60 fps; over the run the host sent 916
   frames and took 840, none refused or dropped. Mac to PC and Linux to PC
   are above ("Between systems").
-- The USA release over the internet, and with added delay or loss. On one
-  PC (23 November 2026) it works:
+- The USA release on one PC:
   selecting System Link made one unresolved indirect call, to `0x0009D4F0`
   (PAL's `0x0009D530`, 0x40 lower), which left a blank screen; with it seeded
   in `config/us/seeds.json`, two copies (one on Vulkan, one on Direct3D 11,
@@ -274,11 +300,3 @@ replay the same.
   (Start Game, Deathmatch, the first map, GO, a character, the game's name)
   and `125000:start`; the joiner's the same to `47000:a`, then
   `51000:down,88000:a,94000:a,100000:a,106000:a,112000:a`.
-- Playing against xemu or a real console. It needs the player's own
-  `XboxLANKey` in `keys.ini`. Two recompiled builds agree on an all-zero key,
-  which is why they play each other without one. Untested.
-- XLink Kai.
-- More than one player per copy (split screen over System Link). It
-  multiplies traffic, and has not been tried.
-- The intermittent `0xFFFFFFFF` exit (see `CLAUDE.md`) would end a session
-  for everyone if it hit the host.

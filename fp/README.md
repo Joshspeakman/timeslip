@@ -23,24 +23,42 @@ player 1's view).
 <img src="docs/screenshots/launcher.png" width="45%" alt="The launcher: the renderer, the settings, Play">
 </p>
 
-**Plays on Windows and the Mac** (Nov 2026), and between them: online co-op
-and System Link tested live between a Windows PC and a Mac on the final
-build (25 November 2026), with the settings below on both.
+**Plays on Windows, the Mac and Linux** (Linux tested in WSL only), and
+between them: online co-op between a Windows PC and a Mac for every release
+since v1.0.0-beta.1, System Link between them since 26 November 2026 (directly
+and through a server), and online co-op between Linux and each of the others.
+It is part of the Timeslip releases; the latest is
+[v1.0.0-beta.4](https://github.com/Joshspeakman/timeslip/releases/tag/v1.0.0-beta.4)
+(29 November 2026), source only, like all of them so far.
 
-## Where it is (25 November 2026)
+## Where it is (29 November 2026, v1.0.0-beta.4)
+
+Tested: the front end, story mode's first level (2401), Arcade on five maps,
+System Link, online co-op (Story and Arcade). Not tested yet: the other story
+levels, Challenge, MapMaker, and vehicles and mounted guns (no save used in
+the tests reaches one).
 
 - **Plays.** The front end (1-4 players, profiles, storage, the main menu),
   story mode's first level -- 2401, Time To Split: its briefing, the whole
   in-engine intro cutscene and the level itself, the handgun in hand and the
-  HUD up -- at 60 fps with no fault, on Windows (Vulkan) and the Mac (Metal).
-  Its movies (XMV) play through FFmpeg on both.
+  HUD up -- at 60 fps with no fault, on Windows (Vulkan), the Mac (Metal) and
+  Linux (Vulkan; in WSL on llvmpipe, a software renderer, the menus run at
+  about 52 fps). Its movies (XMV) play through FFmpeg on all three.
+- **Dialogue and music at their own pitch** (26 November 2026). The game
+  makes its sound streams at 44,100 Hz and then sets each stream's own rate
+  (`CDirectSoundStream_SetFormat`, `sub_00408BBB`); the toolkit had no hook
+  for it, so voices and music played too high. Recompose now handles it
+  (`hle_dsound_stream.c`). Checked by measuring the pitch of the captured
+  sound (`RECOMP_AUDIO_CAPTURE`), not yet by ear.
 - **System Link** hosts a match: Xbox Live / System Link > System Link >
   Start New Match, the lobby, team select, an Assault match in the VR arena.
 - **Online co-op** (lockstep, as TimeSplitters 2's: `docs/multiplayer.md`):
   Story Co-op and two-player Arcade, the whole game run on both machines and
-  only the controllers sent, each player with the whole screen. Tried live
-  between this PC and a Mac (26 Nov 2026): online co-op and System Link both
-  ways round. See "Online co-op" below.
+  only the controllers sent, each player with the whole screen. Directly or
+  through an online server; the joiner takes the host's game settings for the
+  session, and the two machines are kept level so a late packet does not
+  stall either (v1.0.0-beta.3). Tested between Windows and the Mac, Windows
+  and Linux, and Linux and the Mac. See "Online co-op" below.
 - **Characters and the world drawn as on the console** (recompose f0d5643,
   26 Nov 2026): Future Perfect loads each draw's vertex program into the slot
   it has selected rather than selecting again, and every draw was running the
@@ -64,7 +82,8 @@ build (25 November 2026), with the settings below on both.
   HUD laid out for 16:9 by the game itself, on the console's widescreen flag.
   Its 3D vertex programs copy positions it transformed itself, which the
   renderer took for 2D and squeezed back to a 4:3 band; `src/main.c` has it
-  squeeze none of Future Perfect's 2D (`fp/CMakeLists.txt`).
+  squeeze none of Future Perfect's 2D (`fp/CMakeLists.txt`). On by default
+  (`widescreen` 1 in `src/title_defaults.c`), as in TimeSplitters 2.
 - **Installs** on Windows and the Mac, with its own icon from the disc and
   the launcher's Updates (see "Building").
 - **Native mouse look**, as TimeSplitters 2's: the mouse turns the player
@@ -107,9 +126,12 @@ build (25 November 2026), with the settings below on both.
   screen) ends on A or START, as on the console. The PC menu (Esc) opens from
   a controller on its Guide button, or Back and Start together, and is
   worked with the controller (the README beside this folder says how).
-- **The launcher's art** from your disc (`tools/make_disc_art.py --title
-  fp`): the logo, the ship over the planet, the cockpit, the canyon, the same
-  frames on Windows and the Mac (the run is timed by frame under lockstep).
+- **The launcher** is the collection's one launcher (the root README's
+  Settings), with Future Perfect's key art and logo fetched when it is
+  installed (`tools/fetch_art.py`). `tools/make_disc_art.py --title fp` makes
+  a logo from your disc for when the key art could not be fetched, and the
+  controller button pictures the launcher's hints show; its run is timed by
+  frame under lockstep, so it gives the same pictures on Windows and the Mac.
 - **The number keys** 1 to 9 take your first, second, ... weapon, in the
   order the d-pad steps through them (fists, then the pistols, then what you
   pick up), as TimeSplitters 2's do. A weapon is counted once however many
@@ -166,9 +188,9 @@ build (25 November 2026), with the settings below on both.
   A seed (`config/us/seeds.json`) lifts it. Found by tracing the Controls
   screen's Turn Speed slider to the slider routine `sub_000814B0` and its
   callers (`RECOMP_HLE_D3D8_TRACE_DRAW_FRAME`).
-- For the maintainer: TimeSplitters 2 clears some channels too, on its title and
+- Open: TimeSplitters 2 clears some channels too, on its title and
   player-count screen, and with them honoured the blue swirl behind its logo
-  comes out darker and more see-through in the middle. Which is right wants
+  comes out darker and more see-through in the middle. Which is right needs
   a look at the console or footage; if the darker one is, TimeSplitters 2
   turns the clears on as Future Perfect does.
 
@@ -187,9 +209,10 @@ leaves the host in its lobby; A starts it.
 
 As TimeSplitters 2's (`docs/multiplayer.md`, "Online co-op"): both machines
 run the whole game and send only the controllers, frame by frame (recompose
-`docs/technical/lockstep.md`). In the launcher's System Link tab one player
+`docs/technical/lockstep.md`). In the launcher's Play Together one player
 chooses **Host online co-op** and the other **Join online co-op** with the
-host's address; or `RECOMP_LOCKSTEP_NET=host` (UDP 27620) and
+host's address, or both connect through an online server (the root README's
+"Through an online server"); or `RECOMP_LOCKSTEP_NET=host` (UDP 27620) and
 `RECOMP_LOCKSTEP_NET=join RECOMP_LOCKSTEP_PEER=<host>`. Then, as on one
 console: **2 PLAYER**, each player makes or picks a profile (player 2 presses
 START to join), **Story Co-op** (or Arcade). Both copies must be the same
@@ -296,5 +319,5 @@ fp/src/recomp/           the lifted code: game code            (ignored)
 `config/us/seeds.json` starts from Recompose's runtime seeds for this title
 (`recompose/config/seeds/45410066.json`) and `overrides.inc` carries the
 toolkit project's one override (`titles/futureperfect`): the toolkit took the
-game to its front end in September 2026 (recompose `CLAUDE.md`, "Update, 22 Sep
-2026", and `docs/technical/shadow-mode.md`).
+game to its front end in September 2026 (recompose
+`docs/technical/shadow-mode.md`).

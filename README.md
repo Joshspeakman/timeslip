@@ -2,10 +2,12 @@
 
 # Timeslip
 
-TimeSplitters 2 for the original Xbox, recompiled into a native program for
-Windows, macOS and Linux (including SteamOS and the Steam Deck). You bring your
-own copy of the game, and it is built from that copy on your computer. This
-repository and its releases contain no game code or data.
+TimeSplitters 2 and TimeSplitters: Future Perfect for the original Xbox,
+recompiled into native programs for Windows, macOS and Linux (including SteamOS
+and the Steam Deck). You bring your own copy of each game, and it is built from
+that copy on your computer. This repository and its releases contain no game
+code or data. Future Perfect is in [`fp/`](fp/README.md); the two games share
+the toolkit, the launcher and the tools.
 
 Timeslip is built on [Recompose](https://github.com/Joshspeakman/recompose),
 its recompilation toolkit. Both began as forks of phobos665's work; see
@@ -28,6 +30,43 @@ game as it runs (the two recordings in `tests/lockstep`).
 <img src="docs/screenshots/launcher-setup.png" width="45%" alt="The first start: drop the game on it">
 </p>
 
+## Status (29 November 2026)
+
+The latest release is
+[v1.0.0-beta.4](https://github.com/Joshspeakman/timeslip/releases/tag/v1.0.0-beta.4),
+a pre-release. Every release so far is **source only**: the downloads described
+under [Play](#play) are not built yet. To play now, build from a clone and
+install it with the install scripts ([Build it yourself](#build-it-yourself)).
+Players in an online game need the same build; for beta.4 that is
+`ts2 02f7fde xbr 2dd6026` (build the `v1.0.0-beta.4` tag).
+
+| | TimeSplitters 2 | Future Perfect |
+| --- | --- | --- |
+| Discs accepted | PAL, USA | USA |
+| Played | The front end, story mode, Arcade, System Link deathmatch | The front end, story mode's first level (2401), Arcade on five maps, System Link |
+| Little or no testing | Challenge, MapMaker | The other story levels, Challenge, MapMaker, vehicles and mounted guns |
+| Online co-op | Story co-op | Story co-op, two-player Arcade |
+| More | [What works](#what-works) | [fp/README.md](fp/README.md#where-it-is-29-november-2026-v100-beta4) |
+
+Tested on Windows 11 (Vulkan and Direct3D 11), macOS on an M1 Pro (Metal), and
+Linux in WSL on the same Windows PC (Ubuntu, Vulkan on the llvmpipe software
+renderer). Linux on real hardware and the Steam Deck have not been tested.
+
+Between machines:
+
+- Windows and macOS: online co-op and System Link in both games, directly on a
+  LAN and through an online server on the LAN; through a server on Fly.io for
+  v1.0.0-beta.1.
+- Windows and Linux: online co-op directly, through a server on the LAN and
+  through Fly.io; TimeSplitters 2's System Link directly and through Fly.io.
+- macOS and Linux: Future Perfect's online co-op through a server.
+
+Each release's notes list what was tested for it. Not tested yet: a Mac hosting
+a live game (only recordings replayed online, with the Mac hosting through a
+server), hosting friends over the internet through UPnP, play against xemu or a
+real console, and people playing online co-op live with controllers (the
+online tests are recordings and scripts).
+
 - [Play](#play): download, point it at your disc, play.
 - [Build it yourself](#build-it-yourself): for developers working on the port.
 
@@ -47,6 +86,12 @@ Nothing else needs installing: the download carries everything it builds the
 game with.
 
 ## Download and start
+
+These downloads are not built yet: every release so far is source only (see
+[Status](#status-29-november-2026)), and GitHub Actions, which would build
+them, is turned off on this repository. Until they are, build it yourself and
+install it with `tools\install_windows.ps1` or `mac/install.sh` ([Installing
+it, and updates](#installing-it-and-updates)). Once they are built:
 
 Download the file for your system from the
 [latest release](https://github.com/Joshspeakman/timeslip/releases/latest):
@@ -86,8 +131,11 @@ the shortcut `icon.png` from the release folder as its icon.
 
 ## What works
 
-- The front end, story mode and System Link deathmatch have been played.
-  Challenge and MapMaker have had little testing.
+For both games unless noted; Future Perfect's own list is in
+[fp/README.md](fp/README.md).
+
+- TimeSplitters 2: the front end, story mode, Arcade and System Link deathmatch
+  have been played. Challenge and MapMaker have had little testing.
 - 60 fps, paced the way the console paced it.
 - Widescreen. The camera is widened rather than stretched, and the menus and
   HUD are laid out for 16:9.
@@ -95,9 +143,15 @@ the shortcut `icon.png` from the release folder as its icon.
 - Frame interpolation: 120 or more frames a second on screen while the game
   itself runs at 60.
 - Fullscreen and variable refresh rate (G-SYNC, FreeSync).
-- Controllers and keyboard, both rebindable.
-- System Link on Windows, over a LAN or the internet; on macOS between copies on one Mac
-  (between machines: not checked yet). Not on Linux yet.
+- Controllers and keyboard, both rebindable. Mouse look turns the player
+  directly, the number keys pick weapons, and the field of view can be widened
+  with the weapon in hand kept at its size.
+- The PC menu (Esc, or the controller's Guide button): pause, settings and
+  Quit to desktop while playing.
+- [System Link](#system-link) on Windows, macOS and Linux, between them, over a
+  LAN or the internet.
+- [Online co-op](#online-co-op): story co-op with each player on their own
+  machine and the whole screen, directly or through an online server.
 
 ## Controls
 
@@ -157,7 +211,8 @@ remembers the last game picked. Everything in the menu is that game's, each
 with its own settings file and its own keys (`titles\<id>.input.json` once
 you change one). The renderer is in Graphics > Advanced on Windows: Vulkan (the
 default) or Direct3D 11; so is the in-game menu's (Esc > Display > Advanced >
-Renderer, from the next start). Linux draws with Vulkan, the Mac with Metal.
+Renderer, from the next start). Linux draws with Vulkan. The Mac draws with
+Metal by default; Vulkan through MoltenVK can be chosen in Graphics > Advanced.
 Its Graphics:
 
 | Setting | What it does |
@@ -219,8 +274,8 @@ selected.
 
 ## System Link
 
-Windows, and macOS between copies on one Mac so far (see
-[docs/multiplayer.md](docs/multiplayer.md)). On Linux it is not checked yet.
+Both games, on Windows, macOS and Linux, and between them (tests and details
+in [docs/multiplayer.md](docs/multiplayer.md)).
 
 One player hosts a session and everyone else joins it. Up to 16 copies can be
 in one session. In the launcher's Play Together:
@@ -264,6 +319,23 @@ against xemu or a real console, you also need your console's `XboxLANKey` in
 toolkit's
 [system-link.md](https://github.com/Joshspeakman/recompose/blob/main/docs/technical/system-link.md).
 
+## Online co-op
+
+Two players, each on their own machine, play the game's split-screen co-op:
+TimeSplitters 2's Story co-op, and Future Perfect's Story co-op and two-player
+Arcade. Both machines run the whole game and send each other only the
+controllers, and each player has the whole screen. In Play Together one player
+chooses **Host online co-op** and the other **Join online co-op** with the
+host's address (UDP port 27620, opened on the host's side as for System Link),
+or both connect through an online server as above. Then choose two players in
+the game's own menus, as on one console.
+
+Both copies must be the same build. The settings that change the game
+(widescreen, field of view, crosshair, the co-op view) are the host's for the
+session; a joiner's own settings file is not changed. How it works and what
+was measured: [docs/multiplayer.md](docs/multiplayer.md#online-co-op) and
+[fp/README.md](fp/README.md#online-co-op).
+
 ## Where things are kept
 
 The built game, its saves and the logs are in one folder per user:
@@ -286,11 +358,17 @@ The settings and controls are kept apart from the build:
 | macOS | `~/Library/Application Support/xboxrecomp/titles/4553000A.conf` | `~/Library/Application Support/xboxrecomp/input_bindings.json` |
 | Linux | `~/.config/xboxrecomp/titles/4553000A.conf` | `~/.config/xboxrecomp/input_bindings.json` |
 
+Future Perfect's are the same with `45410066` in place of `4553000A`. Keys
+changed in the launcher are kept per game, in `titles/<id>.input.json` beside
+the settings file, and read before `input_bindings.json`.
+
 ## Updating
 
 Download the new release and start it. It sees that the game was built by an
 older release and offers **Build again**, with your disc remembered. Saves and
-settings carry over.
+settings carry over. An install made from a clone (the only kind until the
+downloads are built) updates from the launcher's **Updates** instead; see
+[Installing it, and updates](#installing-it-and-updates).
 
 ## Problems
 
@@ -311,6 +389,7 @@ The game is recognised by the SHA-1 of its `default.xbe`:
 | --- | --- |
 | PAL | `2809eb147385723eaa90c425be89ee4db033fc5a` |
 | USA (NTSC) | `3ec95fe3ae9e7794d83a5b489ad8583f352e0c18` |
+| Future Perfect, USA | `daf0bcc57b6e93a7ebf5498074c8a9e7dc90381e` |
 
 Any other disc, such as the Japanese release or another revision, is refused.
 
@@ -452,7 +531,7 @@ file:
 | --- | --- | --- |
 | Resolution | `resolution_scale` | `RECOMP_RES_SCALE` |
 | Widescreen | `widescreen` | `RECOMP_WIDESCREEN` |
-| Renderer | `renderer` (`auto`: Vulkan on Windows and Linux; `d3d11`, `vulkan`; a Mac: always `metal`) | `RECOMP_D3D8_BACKEND` |
+| Renderer | `renderer` (`auto`: Vulkan on Windows and Linux; `d3d11`, `vulkan`; a Mac: `metal`, the default, or `moltenvk`) | `RECOMP_D3D8_BACKEND` |
 | Texture sharpness | `anisotropy` | `RECOMP_ANISO` |
 | Post-processing (the game's soften pass) | `post_soften` (`sharp`, `console`, `off`) | `RECOMP_POST_SOFTEN` |
 | Crosshair always on with the mouse (Esc menu > Mouse) | `crosshair` (1, 0: only while aiming) | `RECOMP_CROSSHAIR` |
@@ -515,8 +594,9 @@ changes.
 Pushing a version tag (`git tag v1.0 && git push origin v1.0`) runs
 `.github/workflows/release.yml`, which builds the Windows, macOS and Linux
 downloads from `release/timeslip.json` and attaches them to the tag's GitHub
-release. No game files are involved. How the downloads work is in the
-toolkit's
+release. No game files are involved. GitHub Actions is turned off on this
+repository for now, so a tag only makes a source release; no tag here has
+built the downloads yet. How the downloads work is in the toolkit's
 [self-build-release.md](https://github.com/Joshspeakman/recompose/blob/main/docs/technical/self-build-release.md).
 
 ## Build problems
@@ -554,8 +634,9 @@ Without any of them the launcher writes the game's name.
 
 # Legal
 
-TimeSplitters 2 is a trademark of its owners; Timeslip is not affiliated with
-or endorsed by them. You need your own copy of the game. Do not share the
+TimeSplitters 2 and TimeSplitters: Future Perfect are trademarks of their
+owners; Timeslip is not affiliated with or endorsed by them. You need your own
+copy of each game. Do not share the
 game's files, the built game, a clone's `src/recomp/` (it is the game's
 translated code) or anything in `build/`. This repository, its releases and
 Recompose contain no game code or assets.
