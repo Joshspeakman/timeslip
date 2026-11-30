@@ -3,7 +3,7 @@
 A test that plays the game and looks at every frame for breaks in the level
 and flashes: an Arcade match on Mexican Mission, the player in the mission's
 cloister, turned the way a mouse turns it, firing each of the match's
-weapons. Made 24 November 2026 for the maintainer's report of the sky showing through
+weapons. Made 24 November 2026 for a report of the sky showing through
 the walls on fast mouse turns, and what it found is in
 [docs/pc-native.md](../../docs/pc-native.md), "The corridor sweep".
 
@@ -112,7 +112,7 @@ like an earlier run in the same shell left set.
 
 ## The corridor walk
 
-Made 28 November 2026 for the maintainer's report of corridors that blinked darker for
+Made 28 November 2026 for a report of corridors that blinked darker for
 a moment while walking back and forth through them. The same menus to the
 same match as the sweep, then twelve legs of 3 seconds forward and 3 back
 through Mexican Mission's cloister and corridors, turning right after every

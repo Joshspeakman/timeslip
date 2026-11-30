@@ -40,7 +40,7 @@ REGION_HEADER = ROOT / "src" / "recomp" / "fp_region.h"
 #   work_dir  the pipeline's stage output, one per release
 Release = namedtuple("Release", "region name work_dir")
 RELEASES = {
-    # USA, title 45410066, version 1 (the maintainer's disc, Nov 2026).
+    # USA, title 45410066, version 1 (the disc it was made with, Nov 2026).
     "daf0bcc57b6e93a7ebf5498074c8a9e7dc90381e":
         Release("us", "USA", REPO / ".pipeline" / "fp-us"),
 }

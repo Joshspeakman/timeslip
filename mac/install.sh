@@ -155,10 +155,11 @@ plist CFBundleName "$NAME"; plist TS2DisplayName "$NAME"
 plist TS2Branch "$(git -C "$HERE" rev-parse --abbrev-ref HEAD)"; plist TS2Built "$(git -C "$HERE" rev-parse HEAD)"
 
 echo "== signing"
-# A stable identity when this Mac has one (~/Games/TimeSplitters2Native/make-signing-identity.sh makes
-# "Local Code Signing"): the firewall's Allow and the Local Network permission follow the signing
-# identity, so with it they survive rebuilds; ad hoc, every build is new to macOS and it asks again.
-ID=${TS2_SIGN_ID:-Local Code Signing}
+# A stable identity when this Mac has one (TS2_SIGN_ID, else the first code-signing identity named
+# "... Local Code Signing", as a make-signing-identity script makes): the firewall's Allow and the Local Network
+# permission follow the signing identity, so with it they survive rebuilds; ad hoc, every build is new to macOS
+# and it asks again.
+ID=${TS2_SIGN_ID:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(.* Local Code Signing\)".*/\1/p' | head -1)}
 SIGN_WAIT=${TS2_SIGN_WAIT:-60}
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$ID\""; then
     # Until the key's partition list allows codesign (`security set-key-partition-list`, which needs the

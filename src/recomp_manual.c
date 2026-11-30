@@ -514,7 +514,7 @@ static int g_ts2_frame_camera, g_ts2_frame_front_end, g_ts2_frame_play;
  * The first-person weapon at the game's own field of view. With the field of
  * view widened the hands and weapon shrank toward the middle of the screen
  * and the arms showed to the elbow: "the gun just looks like it's floating"
- * (the maintainer, 24 Nov 2026). The weapon pass (view_model, sub_000AF8A0 in the US
+ * (24 Nov 2026). The weapon pass (view_model, sub_000AF8A0 in the US
  * release, found by the guest stack of its draws) uploads no projection of
  * its own: its pieces upload their transforms alone (c64-c67) and draw with
  * whatever c60-c63 hold, which at the console's one field of view was always
@@ -987,7 +987,7 @@ extern int recomp_input_look(unsigned port, float *dx_deg, float *dy_deg);
  * one whose aim narrows the camera: the sniper rifles (story 11, arcade 12)
  * and 16 and 31 do, the rest leave it as it is. Asked of the game rather
  * than a list of ids, which had only the arcade's and so missed the story's
- * sniper rifle (the maintainer, 25 Nov 2026: the wheel did not zoom).
+ * sniper rifle (25 Nov 2026: the wheel did not zoom).
  */
 extern int recomp_input_number_key(unsigned port);
 /* recompose XBOX_GAMEPAD, as far as this needs it */

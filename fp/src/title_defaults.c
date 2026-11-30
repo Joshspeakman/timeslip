@@ -91,12 +91,12 @@ const char *const recomp_title_bindings[] = {
 /* Mouse look on: the mouse is how a PC shooter turns. It turns the player
  * as an angle (src/recomp_manual.c, fp_look_step), so the game's Inverse
  * Look -- on in a new profile, for the stick -- does not turn it over:
- * pushed forward it looks up. Vulkan on Windows (the maintainer, 25 Nov 2026),
+ * pushed forward it looks up. Vulkan on Windows (25 Nov 2026),
  * Direct3D 11 a choice in the launcher and the Esc menu's Display; a Mac
  * draws with Metal whatever this says, Linux with Vulkan anyway. */
 const char *const recomp_title_settings[] = {
     "mouse_look", "1",
     "renderer", "vulkan",
-    "widescreen", "1",      /* the maintainer, 27 Nov 2026: 16:9 by default, as the Mac's launcher */
+    "widescreen", "1",      /* 27 Nov 2026: 16:9 by default, as the Mac's launcher */
     NULL
 };
