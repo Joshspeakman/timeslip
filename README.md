@@ -38,7 +38,7 @@ a pre-release. Every release so far is **source only**: the downloads described
 under [Play](#play) are not built yet. To play now, build from a clone and
 install it with the install scripts ([Build it yourself](#build-it-yourself)).
 Players in an online game need the same build; for beta.4 that is
-`ts2 02f7fde xbr 2dd6026` (build the `v1.0.0-beta.4` tag).
+`ts2 1ed430b xbr a59f743` (build the `v1.0.0-beta.4` tag; the repository's history was cleaned on 30 November 2026, which renamed the commits, so a copy built from the tag before then reports `ts2 02f7fde xbr 2dd6026` and has to be rebuilt to play online).
 
 | | TimeSplitters 2 | Future Perfect |
 | --- | --- | --- |
