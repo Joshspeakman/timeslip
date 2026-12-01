@@ -1973,12 +1973,30 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
 }
 @end
 
+/* Cut, Copy, Paste and Select All in the launcher's text boxes (a server's address, a token): Cocoa gives a text field
+ * those keys only through an Edit menu, and the app has none until the game sets its own */
+static void launcher_edit_menu(NSString *app)
+{
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *ai = [NSMenuItem new]; NSMenu *am = [NSMenu new]; ai.submenu = am; [bar addItem:ai];
+    [am addItemWithTitle:[@"Quit " stringByAppendingString:app] action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *ei = [NSMenuItem new]; NSMenu *em = [[NSMenu alloc] initWithTitle:@"Edit"]; ei.submenu = em; [bar addItem:ei];
+    [em addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [em addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [em addItem:NSMenuItem.separatorItem];
+    [em addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [em addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [em addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [em addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    NSApp.mainMenu = bar;
+}
 int main(int argc, const char **argv)
 {
     (void)argc; (void)argv;
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         app.activationPolicy = NSApplicationActivationPolicyRegular;
+        launcher_edit_menu(@"Timeslip");
         Launcher *l = [Launcher new]; app.delegate = l;
         [app run];
     }
