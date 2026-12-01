@@ -26,6 +26,16 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <net/if.h>
+#include <fcntl.h>
+/* The crash log (Graphics › Advanced: "Keep a crash log", on unless turned off). Play notes the run in <data>/crash-logs/
+ * .session before the game takes over this process; a run that died on a signal leaves the system's crash summary, and
+ * the next start shows the log (crash_log.m does the text, the folder and the window). The game's output goes to
+ * <data>/timeslip.log while it is on, for the log's last lines. */
+static NSString *ts2_crash_game = @"TimeSplitters 2";
+#define CRASHLOG_GAME ts2_crash_game
+#define CRASHLOG_REPO @"Joshspeakman/timeslip"
+#define CRASHLOG_NO_HOST
+#include "crash_log.m"
 
 static void on_main(dispatch_block_t b) { CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, b); CFRunLoopWakeUp(CFRunLoopGetMain()); }
 
@@ -592,7 +602,7 @@ static NSRect hero_frame(NSDictionary *h, double d)
     NSString *help = self.rowFocus >= 0 && self.rowFocus < n ? self.rows[self.rowFocus].choices[self.rows[self.rowFocus].index][@"note"] : nil;
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new]; ps.lineBreakMode = NSLineBreakByWordWrapping;
     if (help.length) [help drawInRect:NSMakeRect(PANEL_X + 2, y, PANEL_W - 4, 40) withAttributes:@{NSFontAttributeName: face(F_BODY, 11), NSForegroundColorAttributeName: rgb(0x9AA8C0, 1), NSParagraphStyleAttributeName: ps}];
-    if (pn.footnote.length) [pn.footnote drawInRect:NSMakeRect(PANEL_X + 2, y + 40, PANEL_W - 4, 40) withAttributes:@{NSFontAttributeName: face(F_BODY, 10.5), NSForegroundColorAttributeName: rgb(0x7C8AA4, 1), NSParagraphStyleAttributeName: ps}];
+    if (pn.footnote.length) [pn.footnote drawInRect:NSMakeRect(PANEL_X + 2, y + 40, PANEL_W - 4, 110) withAttributes:@{NSFontAttributeName: face(F_BODY, 10.5), NSForegroundColorAttributeName: rgb(0x7C8AA4, 1), NSParagraphStyleAttributeName: ps}];
     self.shareRect = NSZeroRect;
     NSDictionary *info = self.open == 2 && self.linkInfo ? self.linkInfo() : nil;
     if (info) {                                                          /* draw_link's box: what to tell friends, or what to do */
@@ -896,7 +906,7 @@ static BOOL off_word(NSString *v)
 @property NSArray<NSDictionary *> *heroes;      /* its key art, as the hero layout shows it (launcher_games.c) */
 @property uint32_t accentRGB, washRGB;          /* its colour, and the wash behind what is focused */
 @property NSArray<TSPanel *> *panels;
-@property TSRow *display, *resolution, *widescreen, *filtering, *framerate, *soften, *interp, *fps, *renderer,
+@property TSRow *display, *resolution, *widescreen, *filtering, *framerate, *soften, *interp, *fps, *renderer, *crash,
                 *scheme, *mouse, *crosshair, *link, *router, *saves;
 /* Play Together: directly or through an online server (recompose tools/online_server), its address and the session
  * code everyone types; the rows the panel shows for what is chosen. */
@@ -1052,9 +1062,13 @@ static NSUserDefaults *domain(NSString *bundleID)
     g.renderer = conf_row(@"Renderer", @[@{@"value": @"metal", @"label": @"Metal (default)", @"short": @"Metal", @"note": @"Apple's own graphics API, drawn by the port's own renderer: nothing in between"},
                                          @{@"value": @"moltenvk", @"label": @"Vulkan (MoltenVK)", @"short": @"MoltenVK", @"note": @"The Vulkan renderer through MoltenVK; Metal again if it cannot start"}],
                           rv, nil, @"metal");
-    TSPanel *ap = [TSPanel new]; ap.title = @"ADVANCED"; ap.rows = @[g.renderer];
+    NSArray *cc = crashlog_choices();   /* the crash log (crash_log.h), kept in the game's settings domain */
+    g.crash = [TSRow new]; g.crash.title = @"Crash Log";
+    g.crash.choices = @[@{@"value": @"on", @"label": cc[0][@"label"], @"note": cc[0][@"note"]}, @{@"value": @"off", @"label": @"Off", @"note": cc[1][@"note"]}];
+    g.crash.index = [g.defaults objectForKey:CRASHLOG_KEY] && ![g.defaults boolForKey:CRASHLOG_KEY] ? 1 : 0;
+    TSPanel *ap = [TSPanel new]; ap.title = @"ADVANCED"; ap.rows = @[g.renderer, g.crash];
     ap.linkTitle = @"GRAPHICS"; ap.linkPanel = 0; ap.linkLeft = YES;
-    ap.footnote = @"The renderer changes from the next start. The in-game menu (Esc) has it too, under Display › Advanced.";
+    ap.footnote = [@"The renderer changes from the next start. The in-game menu (Esc) has it too, under Display › Advanced.\n" stringByAppendingString:CRASHLOG_CAPTION];
 
     /* Controls */
     /* Keyboard & Mouse is mouse look (`mouse_look`, the game's default): the mouse turns the view. The keys are the
@@ -1444,6 +1458,33 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dir isDirectory:YES]];
 }
+/* The crash log: a game's last run that died on a signal (the system's crash summary of it is there): its log, once. */
+- (void)showCrashes
+{
+    for (TSGame *g in self.games) {
+        NSString *f = [g.dataPath stringByAppendingPathComponent:@"crash-logs/.session"];
+        NSString *s = [NSString stringWithContentsOfFile:f encoding:NSUTF8StringEncoding error:nil];
+        if (!s) continue;
+        [NSFileManager.defaultManager removeItemAtPath:f error:nil];
+        long start = 0; NSString *exe = g.exe;
+        for (NSString *l in [s componentsSeparatedByString:@"\n"]) { NSArray *w = [l componentsSeparatedByString:@" "]; if (w.count < 2) continue;
+            if ([w[0] isEqual:@"start"]) start = [w[1] longLongValue]; else if ([w[0] isEqual:@"exe"]) exe = w[1]; }
+        if (g.crash.index != 0) continue;
+        NSDate *began = [NSDate dateWithTimeIntervalSince1970:start];
+        NSString *system = crashlog_system_summary_for(exe, began);
+        if (!system) continue;                                            /* ended without a crash */
+        ts2_crash_game = g.name;
+        NSString *built = NSBundle.mainBundle.infoDictionary[@"TS2Built"] ?: @"";
+        NSString *options = [NSString stringWithFormat:@"%@, %@, %@, frame cap %@, renderer %@", g.display.choices[g.display.index][@"label"], g.resolution.choices[g.resolution.index][@"label"],
+                             g.widescreen.choices[g.widescreen.index][@"label"], g.framerate.choices[g.framerate.index][@"label"], g.renderer.value];
+        NSMutableArray *out = crashlog_head(built.length ? [built substringToIndex:MIN(built.length, (NSUInteger)12)] : @"local build", options, @"Last time, crashed");
+        NSString *log = [NSString stringWithContentsOfFile:[g.dataPath stringByAppendingPathComponent:@"timeslip.log"] encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        for (NSString *l in [log componentsSeparatedByString:@"\n"]) if ([l hasPrefix:@"[CRASH]"] || [l hasPrefix:@"[EXIT]"]) { [out addObject:[@"  " stringByAppendingString:l]]; break; }
+        [out addObject:@""]; [out addObject:system];
+        NSString *text = crashlog_finish(out, [log componentsSeparatedByString:@"\n"]);
+        crashlog_present([g.name stringByAppendingString:@" stopped unexpectedly."], text, crashlog_save(text, g.dataPath, @"crash"));
+    }
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)n
 {
     NSString *userDir = getenv("TS2_CONF_DIR") ? @(getenv("TS2_CONF_DIR")).stringByDeletingLastPathComponent   /* a test's: beside its titles/ */
@@ -1505,6 +1546,7 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     w.title = NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"Timeslip"; w.backgroundColor = NSColor.blackColor; w.contentView = root;
     self.window = w; [w center]; [w makeKeyAndOrderFront:nil]; [w makeFirstResponder:v];
     [NSApp activateIgnoringOtherApps:YES];
+    if (!getenv("TS2_LAUNCHER_SHOT")) dispatch_async(dispatch_get_main_queue(), ^{ [self showCrashes]; });
 }
 - (void)setupUpdates
 {
@@ -1573,6 +1615,7 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     [d setObject:g.via.value forKey:@"via"];
     [d setObject:g.serverAddr ?: @"" forKey:@"server"];
     [d setObject:g.code ?: @"" forKey:@"code"];
+    if (g.crash) [d setBool:g.crash.index == 0 forKey:CRASHLOG_KEY];
     [d synchronize];
     [self netRows:g];
 }
@@ -1619,6 +1662,13 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
         if (joins) setenv(coop ? "RECOMP_LOCKSTEP_PEER" : "RECOMP_SYSLINK_HOST", g.peerAddr.UTF8String, 1);
     }
     [self.window orderOut:nil];
+    if (g.crash.index == 0) {   /* the crash log: this run noted (the process keeps its pid through execv), its output kept */
+        NSString *dir = [g.dataPath stringByAppendingPathComponent:@"crash-logs"];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        [[NSString stringWithFormat:@"start %ld\nexe %@\n", (long)time(0), g.exe] writeToFile:[dir stringByAppendingPathComponent:@".session"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        if (!isatty(2)) { int fd = open([g.dataPath stringByAppendingPathComponent:@"timeslip.log"].fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                          if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); } }
+    }
     NSString *exe = [NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:g.exe];
     char *const av[] = {(char *)exe.fileSystemRepresentation, NULL};
     execv(av[0], av);

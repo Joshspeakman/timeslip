@@ -49,6 +49,18 @@ while the game is open. The app's launcher is `Contents/MacOS/Timeslip Launcher`
 Nothing from the games is in this folder: `make_art.sh` takes the title screen's logo textures and frames the game
 draws, from your copy, into `<data>/art`. The app holds the games' recompiled code: for your own Mac, never share it.
 
+## Crash log
+
+The launcher's **Crash Log** row (Graphics › Advanced, "Keep a crash log") is on unless you turn it off. When the game
+crashes, a short log is saved in its data folder's `crash-logs` folder (the newest 20 are kept) and shown the next time the
+launcher opens,
+with Copy, Show the file and **Send report…**. It holds the game and its build, how it ended, where it stopped, your
+macOS version and Mac model, the display options and the end of the session log. Nothing personal is collected: the
+home folder, account and computer names, drive names and network addresses are removed, and no files or game media are
+included. Nothing is sent on its own: Send report opens a GitHub issue page with the text filled in, which you read and
+submit yourself (it needs a GitHub account). With the setting off, crashes are handled as before. While it is on,
+the game's output goes to `timeslip.log` in its data folder (when it is not started from a terminal).
+
 ## Development
 
 `TS2_LAUNCHER_SHOT=<png>` renders the window to an image (`TS2_LAUNCHER_GAME=ts2|fp` picks the game,
