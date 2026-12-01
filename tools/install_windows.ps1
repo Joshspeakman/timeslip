@@ -173,7 +173,7 @@ Copy-Item (Join-Path $repo "LICENSE") $Dest -Force -ErrorAction SilentlyContinue
 $srvFrom = Join-Path $repo "recompose\tools\online_server"
 if (Test-Path (Join-Path $srvFrom "server.py")) {
     New-Item -ItemType Directory -Force (Join-Path $Dest "online_server") | Out-Null
-    foreach ($f in "server.py", "Dockerfile", "fly.toml.template", "deploy.ps1", "deploy.sh", "README.md") {
+    foreach ($f in "server.py", "Dockerfile", "fly.toml.template", "deploy.ps1", "deploy.sh", "edgegap.json", "edgegap.py", "README.md") {
         Copy-Item (Join-Path $srvFrom $f) (Join-Path $Dest "online_server") -Force
     }
 }
