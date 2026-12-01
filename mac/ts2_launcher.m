@@ -32,7 +32,7 @@
  * the next start shows the log (crash_log.m does the text, the folder and the window). The game's output goes to
  * <data>/timeslip.log while it is on, for the log's last lines. */
 static NSString *ts2_crash_game = @"TimeSplitters 2";
-#define CRASHLOG_GAME ts2_crash_game
+#define CRASHLOG_GAME (getenv("TS2_CRASH_GAME") ? @(getenv("TS2_CRASH_GAME")) : ts2_crash_game)   /* (the watcher: the game Play started) */
 #define CRASHLOG_REPO @"Joshspeakman/timeslip"
 #define CRASHLOG_NO_HOST
 #include "crash_log.m"
@@ -1471,18 +1471,14 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
             if ([w[0] isEqual:@"start"]) start = [w[1] longLongValue]; else if ([w[0] isEqual:@"exe"]) exe = w[1]; }
         if (g.crash.index != 0) continue;
         NSDate *began = [NSDate dateWithTimeIntervalSince1970:start];
-        NSString *system = crashlog_system_summary_for(exe, began);
-        if (!system) continue;                                            /* ended without a crash */
+        NSString *ips = crashlog_ips_path(exe, 0, began);
+        if (!ips) continue;                                               /* ended without a crash */
         ts2_crash_game = g.name;
-        NSString *built = NSBundle.mainBundle.infoDictionary[@"TS2Built"] ?: @"";
-        NSString *options = [NSString stringWithFormat:@"%@, %@, %@, frame cap %@, renderer %@", g.display.choices[g.display.index][@"label"], g.resolution.choices[g.resolution.index][@"label"],
-                             g.widescreen.choices[g.widescreen.index][@"label"], g.framerate.choices[g.framerate.index][@"label"], g.renderer.value];
-        NSMutableArray *out = crashlog_head(built.length ? [built substringToIndex:MIN(built.length, (NSUInteger)12)] : @"local build", options, @"Last time, crashed");
+        NSString *built = NSBundle.mainBundle.infoDictionary[@"TS2Built"] ?: @"", *b12 = built.length ? [built substringToIndex:MIN(built.length, (NSUInteger)12)] : @"local build";
+        NSString *options = [NSString stringWithFormat:@"%@, %@, renderer %@", g.display.choices[g.display.index][@"label"], g.resolution.choices[g.resolution.index][@"label"], g.renderer.value];
         NSString *log = [NSString stringWithContentsOfFile:[g.dataPath stringByAppendingPathComponent:@"timeslip.log"] encoding:NSUTF8StringEncoding error:nil] ?: @"";
-        for (NSString *l in [log componentsSeparatedByString:@"\n"]) if ([l hasPrefix:@"[CRASH]"] || [l hasPrefix:@"[EXIT]"]) { [out addObject:[@"  " stringByAppendingString:l]]; break; }
-        [out addObject:@""]; [out addObject:system];
-        NSString *text = crashlog_finish(out, [log componentsSeparatedByString:@"\n"]);
-        crashlog_present([g.name stringByAppendingString:@" stopped unexpectedly."], text, crashlog_save(text, g.dataPath, @"crash"));
+        NSArray *r = crashlog_report(b12, options, [@"Last time, " stringByAppendingString:[g.name stringByAppendingString:@" stopped unexpectedly."]], nil, crashlog_apple_text(ips, b12), [log componentsSeparatedByString:@"\n"]);
+        crashlog_present_report([g.name stringByAppendingString:@" stopped unexpectedly."], r[0], r[1], crashlog_save(r[0], g.dataPath, @"crash"));
     }
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n
@@ -1668,6 +1664,10 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
         [[NSString stringWithFormat:@"start %ld\nexe %@\n", (long)time(0), g.exe] writeToFile:[dir stringByAppendingPathComponent:@".session"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
         if (!isatty(2)) { int fd = open([g.dataPath stringByAppendingPathComponent:@"timeslip.log"].fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
                           if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); } }
+        setenv("TS2_CRASH_GAME", g.name.UTF8String, 1);                 /* the watcher: shows a crash at once (this pid is the game's after execv) */
+        NSString *built = NSBundle.mainBundle.infoDictionary[@"TS2Built"] ?: @"";
+        crashlog_watch(g.dataPath, [g.dataPath stringByAppendingPathComponent:@"timeslip.log"], built.length ? [built substringToIndex:MIN(built.length, (NSUInteger)12)] : @"local build",
+                       [NSString stringWithFormat:@"%@, %@, renderer %@", g.display.choices[g.display.index][@"label"], g.resolution.choices[g.resolution.index][@"label"], g.renderer.value]);
     }
     NSString *exe = [NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:g.exe];
     char *const av[] = {(char *)exe.fileSystemRepresentation, NULL};
