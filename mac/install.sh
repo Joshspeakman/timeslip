@@ -135,7 +135,7 @@ iconutil -c icns "$IS" -o "$A/Contents/Resources/AppIcon.icns"
 echo "== the online server"
 # recompose's tools/online_server, for Play Together's SET UP A SERVER page: its folder, and the setup it runs
 mkdir -p "$A/Contents/Resources/online_server"
-for f in server.py Dockerfile fly.toml.template deploy.sh deploy.ps1 edgegap.json edgegap.py README.md; do
+for f in server.py Dockerfile fly.toml.template deploy.sh deploy.ps1 edgegap.json README.md; do
     cp "$HERE/recompose/tools/online_server/$f" "$A/Contents/Resources/online_server/" || die "no recompose/tools/online_server/$f"
 done
 

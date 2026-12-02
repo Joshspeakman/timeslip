@@ -27,6 +27,10 @@
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <CommonCrypto/CommonDigest.h>
 /* The crash log (Graphics › Advanced: "Keep a crash log", on unless turned off). Play notes the run in <data>/crash-logs/
  * .session before the game takes over this process; a run that died on a signal leaves the system's crash summary, and
  * the next start shows the log (crash_log.m does the text, the folder and the window). The game's output goes to
@@ -36,79 +40,6 @@ static NSString *ts2_crash_game = @"TimeSplitters 2";
 #define CRASHLOG_REPO @"Joshspeakman/timeslip"
 #define CRASHLOG_NO_HOST
 #include "crash_log.m"
-/* Edgegap and a lobby, beside a server's address (Play Together, Through an online server, Server from): the client
- * (edgegap-kit's), the passphrase and token kept in Application Support (0600), never in the settings file, the
- * settings domain, a log or the game's environment. */
-#include "edgegap_client.m"
-#import <objc/runtime.h>
-static NSString *eg_secrets_path(void)
-{
-    const char *e = getenv("TS2_EDGEGAP_SECRETS");
-    if (e && *e) return @(e);
-    NSString *as = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject ?: NSHomeDirectory();
-    return [[as stringByAppendingPathComponent:@"Timeslip"] stringByAppendingPathComponent:@"edgegap.json"];
-}
-/* The game ended (this process became it through execv): a server started on the player's own Edgegap account
- * still running is offered to be stopped. The launcher starts this same program as the watcher (EDGEGAP_WATCH=<pid>),
- * as crash_log.m's; the token is read from the secrets file, never handed over. */
-static void eg_watch_offer(NSString *rid, NSString *where, NSString *domainName)
-{
-    NSString *token = eg_trim(eg_secrets_read(eg_secrets_path())[@"token"]), *e = nil;
-    if (!token.length || !rid.length) return;
-    NSDictionary *st = eg_status(token, rid, &e);
-    NSUserDefaults *d = domainName.length ? [[NSUserDefaults alloc] initWithSuiteName:domainName] : nil;
-    if (st && [eg_state(st) isEqualToString:@"gone"]) { [d removeObjectForKey:@"edgegapRunning"]; [d synchronize]; return; }
-    if (getenv("EDGEGAP_WATCH_NO_WINDOW")) { printf("edgegap watch: %s still running\n", rid.UTF8String); fflush(stdout); return; }   /* (tests) */
-    [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-    NSAlert *a = [NSAlert new];
-    a.messageText = [NSString stringWithFormat:@"Your Edgegap server (%@) is still running, and Edgegap bills it while it runs.", where];
-    a.informativeText = @"Stop it now? If friends are still playing on it, keep it: it stops itself once nobody has been on it for ten minutes.";
-    [a addButtonWithTitle:@"Stop It"]; [a addButtonWithTitle:@"Keep It Running"];
-    [NSApp activateIgnoringOtherApps:YES];
-    if ([a runModal] != NSAlertFirstButtonReturn) return;
-    if (eg_stop(token, rid, &e)) { [d removeObjectForKey:@"edgegapRunning"]; [d synchronize]; return; }
-    NSAlert *f = [NSAlert new]; f.messageText = @"Edgegap didn't stop your server";
-    f.informativeText = [NSString stringWithFormat:@"%@\n\nStop it in Edgegap's dashboard (deployment %@).", e ?: @"", rid]; [f runModal];
-}
-__attribute__((constructor)) static void eg_watch_main(void)
-{
-    const char *w = getenv("EDGEGAP_WATCH"); if (!w || !*w) return;
-    @autoreleasepool {
-        pid_t pid = (pid_t)atoi(w);
-        NSString *rid = @(getenv("EDGEGAP_WATCH_ID") ?: ""), *where = @(getenv("EDGEGAP_WATCH_WHERE") ?: ""), *dom = @(getenv("EDGEGAP_WATCH_DOMAIN") ?: "");
-        unsetenv("EDGEGAP_WATCH"); unsetenv("EDGEGAP_WATCH_ID"); unsetenv("EDGEGAP_WATCH_WHERE"); unsetenv("EDGEGAP_WATCH_DOMAIN");
-        int kq = kqueue(); struct kevent ev; EV_SET(&ev, (uintptr_t)pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
-        if (kq >= 0 && kevent(kq, &ev, 1, NULL, 0, NULL) == 0) kevent(kq, NULL, 0, &ev, 1, NULL);
-        else while (kill(pid, 0) == 0) usleep(500000);
-        eg_watch_offer(rid, where, dom);
-    }
-    _exit(0);
-}
-/* Starts the watcher for this process (it becomes the game through execv): its settings only in its own environment. */
-static BOOL eg_watch_spawn(NSString *rid, NSString *where, NSString *domainName)
-{
-    char exe[PATH_MAX]; uint32_t n = sizeof exe; if (_NSGetExecutablePath(exe, &n)) return NO;
-    extern char **environ; NSMutableArray *env = [NSMutableArray array];
-    for (char **e = environ; *e; e++) if (strncmp(*e, "EDGEGAP_WATCH", 13) && strncmp(*e, "CRASHLOG_WATCH", 14)) [env addObject:@(*e)];
-    [env addObject:[NSString stringWithFormat:@"EDGEGAP_WATCH=%d", getpid()]];
-    [env addObject:[@"EDGEGAP_WATCH_ID=" stringByAppendingString:rid ?: @""]];
-    [env addObject:[@"EDGEGAP_WATCH_WHERE=" stringByAppendingString:where ?: @""]];
-    [env addObject:[@"EDGEGAP_WATCH_DOMAIN=" stringByAppendingString:domainName ?: @""]];
-    char **envp = calloc(env.count + 1, sizeof *envp); for (NSUInteger k = 0; k < env.count; k++) envp[k] = strdup([env[k] UTF8String]);
-    posix_spawnattr_t at; posix_spawnattr_init(&at);
-    short flags = POSIX_SPAWN_CLOEXEC_DEFAULT;
-#ifdef POSIX_SPAWN_SETSID
-    flags |= POSIX_SPAWN_SETSID;
-#endif
-    posix_spawnattr_setflags(&at, flags);
-    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
-    for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", fd ? O_WRONLY : O_RDONLY, 0);
-    char *argv[] = {exe, NULL}; pid_t w = 0;
-    BOOL ok = posix_spawn(&w, exe, &fa, &at, argv, envp) == 0;
-    posix_spawn_file_actions_destroy(&fa); posix_spawnattr_destroy(&at);
-    for (NSUInteger k = 0; k < env.count; k++) free(envp[k]); free(envp);
-    return ok;
-}
 
 static void on_main(dispatch_block_t b) { CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, b); CFRunLoopWakeUp(CFRunLoopGetMain()); }
 
@@ -984,12 +915,10 @@ static BOOL off_word(NSString *v)
 /* Play Together: directly or through an online server (recompose tools/online_server), its address and the session
  * code everyone types; the rows the panel shows for what is chosen. */
 @property TSRow *via, *peerRow, *serverRow, *codeRow, *portRow, *joinCodeRow; @property TSPanel *netPanel;
+/* the online server's session list (tools/online_server, 'X' 'P'): a host's Listing (private or public), its name and
+ * its password (kept as its hash only); a joiner's Find a Game */
+@property TSRow *listRow, *roomNameRow, *passRow, *findRow; @property NSString *roomName, *passHash;
 @property NSString *serverAddr, *code, *sysPort, *coopPort;   /* code: the session code through a server, the join code directly */
-/* Through an online server, where it comes from (online_from): fly (an address: on Fly.io, or anywhere), edgegap (a
- * running Edgegap server's address and port), lobby (a group's lobby starts or finds it), account (Host starts one on
- * the player's own Edgegap account); and what each needs. `running`: a server this launcher started on the account. */
-@property TSRow *fromRow, *lobbyRow, *passRow, *tokenRow, *appRow, *versionRow, *stopRow;
-@property NSString *lobbyURL, *passphrase, *token, *egApp, *egVersion; @property NSDictionary *running;
 @end
 @implementation TSGame
 - (BOOL)kbm { return [self.scheme.value isEqual:@"1"]; }
@@ -1007,6 +936,40 @@ static TSRow *conf_row(NSString *title, NSArray<NSDictionary *> *choices, NSStri
     NSString *v = g_legacy_first ? (legacy ?: have ?: dflt) : (have ?: legacy ?: dflt);
     if (index_of(choices, v, -1) < 0) choices = [choices arrayByAddingObject:@{@"value": v, @"label": v, @"note": @"As the settings file has it"}];
     return row(title, choices, v, index_of(choices, dflt, 0));
+}
+
+/* a room password's hash, as the online server compares it: the first 16 hex digits of SHA-256("room:" + password) */
+static NSString *ts_room_hash(NSString *pw)
+{
+    NSData *d = [[@"room:" stringByAppendingString:pw ?: @""] dataUsingEncoding:NSUTF8StringEncoding];
+    uint8_t h[CC_SHA256_DIGEST_LENGTH]; CC_SHA256(d.bytes, (CC_LONG)d.length, h);
+    NSMutableString *s = [NSMutableString string]; for (int k = 0; k < 8; k++) [s appendFormat:@"%02x", h[k]];
+    return s;
+}
+/* One request of the online server's session list ('X' 'P' 1 kind nonce body): sent, a CHALLENGE answered with its
+ * number, and the answer's body (ROOMS, CODE or LISTED); nil and *err for an ERROR or no answer. Blocks 4 s at most. */
+static NSData *ts_list_ask(NSString *addr, uint8_t kind, NSData *body, NSString **err)
+{
+    NSString *host = addr, *port = @"27630"; NSRange c = [addr rangeOfString:@":" options:NSBackwardsSearch];
+    if (c.location != NSNotFound) { host = [addr substringToIndex:c.location]; port = [addr substringFromIndex:c.location + 1]; }
+    struct addrinfo hint = {0}, *res = NULL; hint.ai_family = AF_UNSPEC; hint.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(host.UTF8String, port.UTF8String, &hint, &res) || !res) { *err = [NSString stringWithFormat:@"Can't find the server %@.", host]; return nil; }
+    int fd = socket(res->ai_family, SOCK_DGRAM, 0);
+    if (fd < 0 || connect(fd, res->ai_addr, res->ai_addrlen) < 0) { freeaddrinfo(res); if (fd >= 0) close(fd); *err = @"Can't reach the server."; return nil; }
+    freeaddrinfo(res);
+    uint8_t req[1400] = {'X', 'P', 1, kind}, ans[2048]; size_t bl = MIN(body.length, sizeof req - 12); memcpy(req + 12, body.bytes, bl);
+    NSData *out = nil; *err = nil;
+    for (int tries = 0; tries < 6 && !out && !*err; tries++) {          /* (a CHALLENGE costs one: again with its number) */
+        struct pollfd q = {fd, POLLIN, 0}; ssize_t n;
+        if (send(fd, req, 12 + bl, 0) < 0 || poll(&q, 1, 1000) != 1 || (n = recv(fd, ans, sizeof ans, 0)) < 4 || ans[0] != 'X' || ans[1] != 'P') continue;
+        if (ans[3] == 4 && n >= 12) { memcpy(req + 4, ans + 4, 8); continue; }
+        if (ans[3] == 8) *err = [[NSString alloc] initWithBytes:ans + 4 length:(NSUInteger)(n - 4) encoding:NSUTF8StringEncoding];
+        else out = [NSData dataWithBytes:ans + 4 length:(NSUInteger)(n - 4)];
+    }
+    close(fd);
+    if (!out && !*err) *err = [NSString stringWithFormat:@"The server %@ didn't answer (or is an older one without a session list).", addr];
+    if (*err && ![*err hasSuffix:@"."]) *err = [@"The server says: " stringByAppendingString:[*err stringByAppendingString:@"."]];
+    return out;
 }
 
 @interface Launcher : NSObject <NSApplicationDelegate>
@@ -1215,33 +1178,16 @@ static NSUserDefaults *domain(NSString *bundleID)
     g.joinCodeRow = textRow(@"Join code", @"Optional. Only consoles with the same code get in; empty lets in anyone who has the address. Not case-sensitive.",
                             @"none", @"code", ^NSString * { return wg.code; },
                             ^{ [wl askText:@"Join code" info:@"Optional. Only consoles with the same code get in; empty lets in anyone who has the address. Not case-sensitive." placeholder:@"none" key:@"code"]; });
-    {   /* Through an online server: Server from, and what each choice needs (secrets: Application Support, 0600) */
-        NSString *fromNote = @"Where the online server comes from. Fly.io: an address (on Fly.io, or anywhere). Edgegap: a running server's address and port. Edgegap Lobby: your group's lobby starts it, no account needed. Your Edgegap: hosting starts one on your account.";
-        g.fromRow = row(@"Server from", @[@{@"value": @"fly", @"label": @"Fly.io", @"note": fromNote}, @{@"value": @"edgegap", @"label": @"Edgegap", @"note": fromNote},
-                                         @{@"value": @"lobby", @"label": @"Edgegap Lobby", @"note": fromNote}, @{@"value": @"account", @"label": @"Your Edgegap", @"note": fromNote}],
-                        cs(@"online_from") ?: stored[@"from"] ?: @"fly", 0);
-        NSDictionary *sec = eg_secrets_read(eg_secrets_path());
-        g.passphrase = sec[@"passphrase"] ?: @""; g.token = sec[@"token"] ?: @"";
-        g.lobbyURL = cs(@"lobby_url") ?: stored[@"lobby"] ?: @"";
-        g.egApp = cs(@"edgegap_app") ?: stored[@"egApp"] ?: @"recompose-online-server"; g.egVersion = cs(@"edgegap_version") ?: stored[@"egVersion"] ?: @"v1";
-        g.running = [stored[@"edgegapRunning"] isKindOfClass:NSDictionary.class] ? stored[@"edgegapRunning"] : nil;
-        g.lobbyRow = textRow(@"Lobby address", @"Your group's lobby, like lobby.example.org. Type it, or ⌘V to paste.", @"type the lobby's address", @"lobbyURL",
-                             ^NSString * { return wg.lobbyURL; },
-                             ^{ [wl askText:@"Lobby address" info:@"Your group's lobby, like lobby.example.org." placeholder:@"lobby.example.org" key:@"lobbyURL"]; });
-        g.passRow = textRow(@"Passphrase", @"The words your group chose. Kept on this Mac only.", @"type the passphrase", @"passphrase",
-                            ^NSString * { return eg_masked(wg.passphrase); },
-                            ^{ [wl askSecret:@"Passphrase" info:@"The words your group chose for its lobby. Kept on this Mac only." key:@"passphrase"]; });
-        g.tokenRow = textRow(@"API token", @"Edgegap: User Settings, Tokens. Kept on this Mac only.", @"paste your Edgegap API token", @"token",
-                             ^NSString * { return eg_masked(wg.token); },
-                             ^{ [wl askSecret:@"API token" info:@"Your Edgegap API token (User Settings, Tokens). Kept on this Mac only." key:@"token"]; });
-        g.appRow = textRow(@"Edgegap app", @"The app your online server is registered as.", @"recompose-online-server", @"egApp", ^NSString * { return wg.egApp; },
-                           ^{ [wl askText:@"Edgegap app" info:@"The app your online server is registered as." placeholder:@"recompose-online-server" key:@"egApp"]; });
-        g.versionRow = textRow(@"App version", @"The version to start.", @"v1", @"egVersion", ^NSString * { return wg.egVersion; },
-                               ^{ [wl askText:@"App version" info:@"The version to start." placeholder:@"v1" key:@"egVersion"]; });
-        g.stopRow = textRow(@"Your server", @"Running on your Edgegap account: choose to stop it.", @"", @"",
-                            ^NSString * { return [wg.running[@"location"] length] ? [@"Stop it · " stringByAppendingString:wg.running[@"location"]] : @"Stop it"; },
-                            ^{ [wl stopRunning]; });
-    }
+    NSString *listNote = @"Private: only friends you give the session code to can join. Public: listed under Find a Game for everyone on this server.";
+    g.listRow = row(@"Listing", @[@{@"value": @"private", @"label": @"Private", @"note": listNote}, @{@"value": @"public", @"label": @"Public", @"note": listNote}],
+                    [stored[@"listing"] isEqual:@"public"] ? @"public" : @"private", 0);
+    g.roomName = stored[@"roomName"] ?: @""; g.passHash = [stored[@"passHash"] length] == 16 ? stored[@"passHash"] : @"";
+    g.roomNameRow = textRow(@"Session name", @"What Find a Game shows. Empty: Timeslip game.", @"Timeslip game", @"roomName", ^NSString * { return wg.roomName; },
+                            ^{ [wl askText:@"Session name" info:@"What Find a Game shows (up to 32 letters)." placeholder:@"Timeslip game" key:@"roomName"]; });
+    g.passRow = textRow(@"Password", @"Friends type it to join through Find a Game; only its hash is kept, here and at the server. Empty: none.", @"none", @"passHash",
+                        ^NSString * { return wg.passHash.length ? @"Password set" : @""; }, ^{ [wl askPassword]; });
+    g.findRow = textRow(@"Find a Game", @"Public sessions on this server: pick one, and its session code is filled in.", @"press to look", @"findGame",
+                        ^NSString * { return @""; }, ^{ [wl findGame]; });
     NSString *upnp = c[@"syslink_upnp"] ? (off_word(c[@"syslink_upnp"]) ? @"0" : @"1") : stored[@"upnp"] ? ([stored[@"upnp"] boolValue] ? @"1" : @"0") : nil;
     NSString *upnpNote = @"Ask the router to forward the port to this Mac (UPnP) while you host, so friends on the internet can join. Friends on your own network can join either way.";
     g.router = row(@"Open the router", @[@{@"value": @"0", @"label": @"Off", @"note": upnpNote}, @{@"value": @"1", @"label": @"On", @"note": upnpNote}],
@@ -1267,13 +1213,10 @@ static NSUserDefaults *domain(NSString *bundleID)
     NSMutableArray *rows = [NSMutableArray arrayWithObject:g.link];
     if (!off) [rows addObject:g.via];
     if (server) {
-        NSString *from = g.fromRow.value;
-        [rows addObject:g.fromRow];
-        if ([from isEqual:@"lobby"]) [rows addObjectsFromArray:@[g.lobbyRow, g.passRow]];
-        else if ([from isEqual:@"account"] && hosts) [rows addObjectsFromArray:@[g.tokenRow, g.appRow, g.versionRow]];
-        else [rows addObject:g.serverRow];                              /* an address (a joiner with Your Edgegap: the host's) */
+        [rows addObject:g.serverRow];
+        if (joins) [rows addObject:g.findRow];
         [rows addObject:g.codeRow];
-        if (g.running) [rows addObject:g.stopRow];
+        if (hosts) { [rows addObject:g.listRow]; if ([g.listRow.value isEqual:@"public"]) [rows addObject:g.roomNameRow]; [rows addObject:g.passRow]; }
     }
     else if (!off) {
         if (joins) [rows addObject:g.peerRow];
@@ -1299,33 +1242,63 @@ static NSUserDefaults *domain(NSString *bundleID)
     [g setValue:[f.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] forKey:key];
     [self save]; self.view.needsDisplay = YES;
 }
-/* a passphrase or token: typed or pasted into a secure field, kept in the secrets file */
-- (void)askSecret:(NSString *)title info:(NSString *)info key:(NSString *)key
+- (void)askPassword
 {
     TSGame *g = self.game;
-    NSAlert *a = [NSAlert new]; a.messageText = title; a.informativeText = info;
-    NSSecureTextField *f = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)]; f.stringValue = [g valueForKey:key] ?: @"";
-    a.accessoryView = f; [a addButtonWithTitle:@"OK"]; [a addButtonWithTitle:@"Cancel"];
-    [a.window setInitialFirstResponder:f];
+    NSAlert *a = [NSAlert new]; a.messageText = @"Password"; a.informativeText = @"Friends type this to join your session through Find a Game. Leave it empty for none. Only a scrambled form of it is kept, here and at the server.";
+    NSSecureTextField *f = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    a.accessoryView = f; [a addButtonWithTitle:@"OK"]; [a addButtonWithTitle:@"Cancel"]; [a.window setInitialFirstResponder:f];
     if ([a runModal] != NSAlertFirstButtonReturn) return;
-    [g setValue:eg_trim(f.stringValue) forKey:key];
-    eg_secrets_write(eg_secrets_path(), @{@"passphrase": g.passphrase ?: @"", @"token": g.token ?: @""});
+    g.passHash = f.stringValue.length ? ts_room_hash(f.stringValue) : @"";
     [self save]; self.view.needsDisplay = YES;
 }
-/* the server this launcher started on the player's account: stopped (in the background), then forgotten */
-- (void)stopRunning
+/* Find a Game: the server's public sessions of this kind (System Link or co-op); the one picked gives its session code
+ * (asking the password first when it has one) */
+- (void)findGame
 {
-    TSGame *g = self.game; NSString *rid = g.running[@"request_id"], *token = g.token;
-    if (!rid.length) return;
-    if (!token.length) { NSAlert *a = [NSAlert new]; a.messageText = @"Paste your API token first"; a.informativeText = @"It is needed to stop the server."; [a runModal]; return; }
-    __weak Launcher *wl = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *e = nil; BOOL ok = eg_stop(token, rid, &e);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!ok) { NSAlert *a = [NSAlert new]; a.messageText = @"Edgegap didn't stop your server"; a.informativeText = e ?: @""; [a runModal]; return; }
-            g.running = nil; [wl save]; wl.view.needsDisplay = YES;
-        });
-    });
+    TSGame *g = self.game;
+    if (!g.serverAddr.length) { g.serverRow.activate(); if (!g.serverAddr.length) return; }
+    uint8_t mode = [g.link.value hasPrefix:@"coop"] ? 2 : 1; NSString *addr = g.serverAddr;
+    for (;;) {
+        __block NSData *ans = nil; __block NSString *err = nil;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ NSString *e = nil; ans = ts_list_ask(addr, 2, [NSData dataWithBytes:&mode length:1], &e); err = e; dispatch_semaphore_signal(done); });
+        while (dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        NSMutableArray *rooms = [NSMutableArray array];
+        if (ans) for (NSString *l in [[[NSString alloc] initWithData:ans encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"]) {
+            NSArray *f = [l componentsSeparatedByString:@"\t"]; if (f.count >= 6) [rooms addObject:f];
+        }
+        NSAlert *a = [NSAlert new]; a.messageText = @"Find a Game"; NSPopUpButton *pick = nil;
+        if (!ans) a.informativeText = err ?: @"The server didn't answer.";
+        else if (!rooms.count) a.informativeText = [NSString stringWithFormat:@"No public %@ on %@ right now. A host sets Listing to Public; or type the code a friend gave you.", mode == 2 ? @"co-op sessions" : @"System Link sessions", addr];
+        else {
+            a.informativeText = [NSString stringWithFormat:@"Public sessions on %@:", addr];
+            pick = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 320, 26) pullsDown:NO];
+            for (NSArray *r in rooms) [pick addItemWithTitle:[NSString stringWithFormat:@"%@ · %@ of %@ players%@", r[1], r[2], r[3], [r[4] isEqual:@"1"] ? @" · password" : @""]];
+            a.accessoryView = pick;
+        }
+        if (pick) [a addButtonWithTitle:@"Join"];
+        [a addButtonWithTitle:@"Look Again"]; [a addButtonWithTitle:@"Cancel"];
+        NSModalResponse r = [a runModal];
+        if (pick && r == NSAlertFirstButtonReturn) {
+            NSArray *room = rooms[(NSUInteger)pick.indexOfSelectedItem]; NSString *hash = @"";
+            if ([room[4] isEqual:@"1"]) {
+                NSAlert *p = [NSAlert new]; p.messageText = @"Password"; p.informativeText = [NSString stringWithFormat:@"%@ has a password. The host can tell you it.", room[1]];
+                NSSecureTextField *f = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)]; p.accessoryView = f;
+                [p addButtonWithTitle:@"Join"]; [p addButtonWithTitle:@"Cancel"]; [p.window setInitialFirstResponder:f];
+                if ([p runModal] != NSAlertFirstButtonReturn) return;
+                hash = ts_room_hash(f.stringValue);
+            }
+            NSMutableData *body = [[room[0] dataUsingEncoding:NSASCIIStringEncoding] mutableCopy]; uint8_t hl = (uint8_t)hash.length;
+            [body appendBytes:&hl length:1]; [body appendData:[hash dataUsingEncoding:NSASCIIStringEncoding]];
+            NSString *e = nil; NSData *code = ts_list_ask(addr, 3, body, &e);
+            if (!code) { NSAlert *x = [NSAlert new]; x.messageText = @"Find a Game"; x.informativeText = e ?: @"The server didn't answer."; [x runModal]; continue; }
+            g.code = [[NSString alloc] initWithData:code encoding:NSUTF8StringEncoding] ?: @"";
+            [self save]; self.view.needsDisplay = YES; return;
+        }
+        if (r == (pick ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn)) continue;   /* Look Again */
+        return;
+    }
 }
 - (void)askPort
 {
@@ -1382,25 +1355,12 @@ static NSUserDefaults *domain(NSString *bundleID)
 {
     TSGame *g = self.game; NSString *m = g.link.value; BOOL coop = [m hasPrefix:@"coop"], hosts = [m hasSuffix:@"host"];
     BOOL copied = CACurrentMediaTime() - self.copiedAt < 1.5;
-    if (![m isEqual:@"off"] && [g.via.value isEqual:@"server"] && ([g.fromRow.value isEqual:@"lobby"] || ([g.fromRow.value isEqual:@"account"] && hosts))) {
-        BOOL lobby = [g.fromRow.value isEqual:@"lobby"], ok = g.code.length >= 4;
-        NSString *host = lobby ? ([g.lobbyURL componentsSeparatedByString:@"://"].lastObject ?: @"") : @"";
-        NSString *server = lobby ? (g.lobbyURL.length ? [NSString stringWithFormat:@"%@ %@", hosts ? @"started near you by" : @"found through", host] : @"type your lobby's address above")
-                                 : g.running ? [NSString stringWithFormat:@"%@ (running)", g.running[@"address"]] : @"started on your Edgegap account when you play";
-        NSString *codeLine = ok ? g.code : lobby && !hosts ? @"empty: the lobby gives you the host's" : @"at least four characters, the same for everyone";
-        return @{@"heading": lobby ? @"THROUGH YOUR LOBBY" : @"THROUGH YOUR EDGEGAP",
-                 @"lines": @[@[[@"Server         " stringByAppendingString:server], @(lobby ? g.lobbyURL.length > 0 : YES)],
-                             @[[@"Session code   " stringByAppendingString:codeLine], @(ok || (lobby && !hosts))]],
-                 @"body": lobby ? @"Play asks your lobby for the server. Nobody opens a port or needs an Edgegap account."
-                                : @"Play starts it near you in about a minute and shows its address for your friends.",
-                 @"share": @NO};
-    }
     if (![m isEqual:@"off"] && [g.via.value isEqual:@"server"]) {
         BOOL ok = g.code.length >= 4;
         return @{@"heading": @"THROUGH AN ONLINE SERVER",
                  @"lines": @[@[[@"Server         " stringByAppendingString:g.serverAddr.length ? g.serverAddr : @"not set: type its address above"], @(g.serverAddr.length > 0)],
                              @[[@"Session code   " stringByAppendingString:ok ? g.code : @"at least four characters, the same for everyone"], @(ok)]],
-                 @"body": [NSString stringWithFormat:@"%@  Give your friends both; nobody opens a port. %@ No server yet? SET UP A SERVER, above the rows, shows how to run one on Fly.io, or choose Server from: Edgegap Lobby or Your Edgegap.",
+                 @"body": [NSString stringWithFormat:@"%@  Give your friends both; nobody opens a port. %@ No server yet? SET UP A SERVER, above the rows, shows how to run one on Fly.io.",
                            copied ? @"Copied." : @"⌘C or a click here copies them.",
                            coop ? ([m hasSuffix:@"host"] ? @"Start your game first: you are controller 1, your friend controller 2."
                                                          : @"The host starts their game first; you are controller 2 in their game.")
@@ -1697,35 +1657,6 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     self.window = w; [w center]; [w makeKeyAndOrderFront:nil]; [w makeFirstResponder:v];
     [NSApp activateIgnoringOtherApps:YES];
     if (!getenv("TS2_LAUNCHER_SHOT")) dispatch_async(dispatch_get_main_queue(), ^{ [self showCrashes]; });
-    if (getenv("TS2_LAUNCHER_PLAY_WINDOW"))                              /* tests: Play pressed through the window (the server sheet included) */
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [ws play]; });
-    for (TSGame *g in self.games) {                                      /* a server started on the account earlier: forgotten once it has stopped */
-        NSString *rid = g.running[@"request_id"], *token = g.token;
-        if (!rid.length || !token.length) continue;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            NSString *e = nil; NSDictionary *st = eg_status(token, rid, &e);
-            if (st && [eg_state(st) isEqualToString:@"gone"]) dispatch_async(dispatch_get_main_queue(), ^{
-                if ([g.running[@"request_id"] isEqual:rid]) { g.running = nil; [g.defaults removeObjectForKey:@"edgegapRunning"]; [g.defaults synchronize];
-                                                              if (g == ws.game) { [ws netRows:g]; ws.view.needsDisplay = YES; } } });
-        });
-    }
-}
-/* Quitting with a server running on the player's own Edgegap account: offered to be stopped. */
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app
-{
-    for (TSGame *g in self.games) {
-        if (!g.running || getenv("TS2_LAUNCHER_SHOT") || getenv("TS2_LAUNCHER_PLAY_WINDOW")) continue;
-        NSString *where = [g.running[@"location"] length] ? g.running[@"location"] : g.running[@"address"];
-        NSAlert *a = [NSAlert new];
-        a.messageText = [NSString stringWithFormat:@"Your Edgegap server for %@ (%@) is still running, and Edgegap bills it while it runs.", g.name, where];
-        a.informativeText = @"Stop it now? If friends are still playing on it, keep it: it stops itself once nobody has been on it for ten minutes.";
-        [a addButtonWithTitle:@"Stop It"]; [a addButtonWithTitle:@"Keep It Running"];
-        if ([a runModal] != NSAlertFirstButtonReturn) continue;
-        NSString *e = nil;
-        if (eg_stop(g.token, g.running[@"request_id"], &e)) { g.running = nil; [g.defaults removeObjectForKey:@"edgegapRunning"]; [g.defaults synchronize]; }
-        else { NSAlert *f = [NSAlert new]; f.messageText = @"Edgegap didn't stop your server"; f.informativeText = e ?: @""; [f runModal]; return NSTerminateCancel; }
-    }
-    return NSTerminateNow;
 }
 - (void)setupUpdates
 {
@@ -1784,8 +1715,7 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
                              @"coop": [g.link.value isEqual:@"coop-host"] ? @"host" : [g.link.value isEqual:@"coop-join"] ? @"join" : @"off",
                              @"online_via": g.via.value, @"online_server": g.serverAddr ?: @"", @"syslink_code": g.code ?: @"",
                              @"syslink_host": g.peerAddr ?: @"", @"syslink_upnp": g.router.value,
-                             @"syslink_port": g.sysPort.length ? g.sysPort : @"27610", @"coop_port": g.coopPort.length ? g.coopPort : @"27620",
-                             @"online_from": g.fromRow.value, @"lobby_url": g.lobbyURL ?: @"", @"edgegap_app": g.egApp ?: @"", @"edgegap_version": g.egVersion ?: @""});
+                             @"syslink_port": g.sysPort.length ? g.sysPort : @"27610", @"coop_port": g.coopPort.length ? g.coopPort : @"27620"});
     [d removeObjectForKey:@"renderer"];                                 /* from when the Mac also had Vulkan */
     [d setBool:YES forKey:@"confSaved"];                                /* the file has this launcher's settings now: it comes first */
     [d setObject:g.kbm ? @"kbm" : @"pad" forKey:@"scheme"];
@@ -1795,9 +1725,9 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     [d setObject:g.via.value forKey:@"via"];
     [d setObject:g.serverAddr ?: @"" forKey:@"server"];
     [d setObject:g.code ?: @"" forKey:@"code"];
-    [d setObject:g.fromRow.value forKey:@"from"];
-    [d setObject:g.lobbyURL ?: @"" forKey:@"lobby"]; [d setObject:g.egApp ?: @"" forKey:@"egApp"]; [d setObject:g.egVersion ?: @"" forKey:@"egVersion"];
-    if (g.running) [d setObject:g.running forKey:@"edgegapRunning"]; else [d removeObjectForKey:@"edgegapRunning"];
+    [d setObject:g.listRow.value ?: @"private" forKey:@"listing"];
+    [d setObject:g.roomName ?: @"" forKey:@"roomName"];
+    [d setObject:g.passHash ?: @"" forKey:@"passHash"];      /* (the password's hash only) */
     if (g.crash) [d setBool:g.crash.index == 0 forKey:CRASHLOG_KEY];
     [d synchronize];
     [self netRows:g];
@@ -1811,105 +1741,29 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     }
     [self save];
     NSString *mode = g.link.value;
-    BOOL hosts = [mode hasSuffix:@"host"];
+    BOOL coop = [mode hasPrefix:@"coop-"], hosts = [mode hasSuffix:@"host"], joins = [mode hasSuffix:@"join"];
     BOOL viaServer = ![mode isEqual:@"off"] && [g.via.value isEqual:@"server"];
-    NSString *from = g.fromRow.value;
-    BOOL lobby = viaServer && [from isEqual:@"lobby"], own = viaServer && hosts && [from isEqual:@"account"];
-    if (lobby) {                                                         /* the lobby's address and passphrase; a code, or (joining) the host's */
-        if (!g.lobbyURL.length) { [self.view openPanel:2]; g.lobbyRow.activate(); if (!g.lobbyURL.length) return; }
-        if (!g.passphrase.length) { [self.view openPanel:2]; g.passRow.activate(); if (!g.passphrase.length) return; }
-        if ((hosts || g.code.length) && g.code.length < 4) { [self.view openPanel:2]; g.codeRow.activate(); if (g.code.length < 4) return; }
-    } else if (own) {
-        if (!g.token.length) { [self.view openPanel:2]; g.tokenRow.activate(); if (!g.token.length) return; }
-        if (g.code.length < 4) { [self.view openPanel:2]; g.codeRow.activate(); if (g.code.length < 4) return; }
-    } else if (viaServer && (!g.serverAddr.length || g.code.length < 4)) {    /* a server needs both: never a quiet fallback to direct */
+    if (viaServer && (!g.serverAddr.length || g.code.length < 4)) {    /* a server needs both: never a quiet fallback to direct */
         [self.view openPanel:2];
         if (!g.serverAddr.length) g.serverRow.activate();
         if (g.serverAddr.length && g.code.length < 4) g.codeRow.activate();
         if (!g.serverAddr.length || g.code.length < 4) return;
     }
-    if ([from isEqual:@"edgegap"] && viaServer && ![g.serverAddr containsString:@":"]) {
-        NSAlert *a = [NSAlert new]; a.messageText = @"An Edgegap server's address has its port";
-        a.informativeText = @"Type it as it was given, like name.pr.edgegap.net:31504."; [a runModal];
-        [self.view openPanel:2]; g.serverRow.activate(); return;
-    }
-    if (lobby || own) { [self fetchServerThenPlay:lobby]; return; }
-    [self launchWithServer:g.serverAddr code:g.code];
-}
-/* The lobby or Edgegap gets the online server ready (a sheet says what is happening; Cancel stops waiting, and stops a
- * server started on the player's account that was never used); then the game starts there. */
-- (void)fetchServerThenPlay:(BOOL)lobby
-{
-    TSGame *g = self.game; NSWindow *w = self.window;
-    BOOL hosts = [g.link.value hasSuffix:@"host"];
-    NSString *game = [@"timeslip-" stringByAppendingString:g.key ?: @"ts2"];
-    NSString *url = g.lobbyURL, *pass = g.passphrase, *token = g.token, *code = g.code ?: @"";
-    NSString *app = g.egApp.length ? g.egApp : @"recompose-online-server", *ver = g.egVersion.length ? g.egVersion : @"v1";
-    NSPanel *sheet = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 420, 128) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-    NSTextField *label = [NSTextField labelWithString:@"Getting the online server ready"]; label.frame = NSMakeRect(64, 76, 340, 34); label.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-    NSTextField *sub = [NSTextField labelWithString:@"It can take a minute."]; sub.frame = NSMakeRect(64, 56, 340, 20); sub.textColor = NSColor.secondaryLabelColor;
-    NSProgressIndicator *spin = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(22, 82, 28, 28)]; spin.style = NSProgressIndicatorStyleSpinning; [spin startAnimation:nil];
-    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:nil action:nil]; cancel.frame = NSMakeRect(310, 12, 96, 32); cancel.keyEquivalent = @"\033";
-    for (NSView *x in @[label, sub, spin, cancel]) [sheet.contentView addSubview:x];
-    __block BOOL stopped = NO; __weak NSWindow *ww = w; __weak Launcher *wl = self;
-    TSBlockTarget *tgt = [TSBlockTarget new]; tgt.fire = ^{ stopped = YES; [ww endSheet:sheet]; };
-    cancel.target = tgt; cancel.action = @selector(clicked:);
-    objc_setAssociatedObject(cancel, "ts_target", tgt, OBJC_ASSOCIATION_RETAIN);
-    [w beginSheet:sheet completionHandler:nil];
-    void (^say)(NSString *) = ^(NSString *t) { dispatch_async(dispatch_get_main_queue(), ^{ label.stringValue = t; }); };
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *err = nil, *addr = nil, *gotCode = nil, *rid = nil, *where = @"";
-        BOOL (^cancelled)(void) = ^BOOL { return stopped; };
-        if (lobby) {
-            NSDictionary *s = nil;
-            if (hosts) { say(@"Asking the lobby for a server"); s = eg_lobby_start(url, pass, game, code, &err); if (s && ![s[@"status"] isEqual:@"ready"]) say(@"The lobby is starting a server near you"); }
-            else { say(@"Asking the lobby where the server is"); s = eg_lobby_session(url, pass, game, &err); if (!s && !err) err = @"No server is running at the lobby yet. The host plays first.";
-                   if (s && ![s[@"status"] isEqual:@"ready"]) say(@"The host's server is still starting"); }
-            if (s) s = eg_lobby_wait(url, pass, game, 600, cancelled, &err);
-            addr = s[@"address"]; gotCode = [s[@"code"] isKindOfClass:NSString.class] ? s[@"code"] : nil; where = [s[@"location"] isKindOfClass:NSString.class] ? s[@"location"] : @"";
-            if (addr && !hosts && !code.length && gotCode.length < 4) { addr = nil; err = @"The lobby doesn't know the host's session code. Type it under Session code."; }
-        } else {
-            say(@"Finding your public address");
-            NSString *ip = eg_public_ip(&err);
-            if (ip) { say(@"Asking Edgegap for a server near you"); rid = eg_deploy(token, app, ver, @[ip], @[@"timeslip", @"launcher"], &err); }
-            if (rid) {
-                say(@"Edgegap is starting your server");
-                NSDictionary *st = eg_wait_ready(token, rid, 600, cancelled, &err), *ep = st ? eg_endpoint(st, @"gameport", &err) : nil;
-                addr = ep[@"address"]; where = ep[@"location"] ?: @"";
-            }
+    if (viaServer && hosts && [g.listRow.value isEqual:@"public"]) {      /* listed on the server: Find a Game shows it */
+        NSMutableData *body = [NSMutableData data]; uint8_t m = coop ? 2 : 1;
+        NSData *cd = [g.code.lowercaseString dataUsingEncoding:NSUTF8StringEncoding], *nd = [(g.roomName.length ? g.roomName : @"Timeslip game") dataUsingEncoding:NSUTF8StringEncoding];
+        if (nd.length > 32 * 4) nd = [nd subdataWithRange:NSMakeRange(0, 32 * 4)];
+        uint8_t cl = (uint8_t)MIN(cd.length, (NSUInteger)63), nl = (uint8_t)nd.length, pl = (uint8_t)g.passHash.length;
+        [body appendBytes:&m length:1]; [body appendBytes:&cl length:1]; [body appendData:[cd subdataWithRange:NSMakeRange(0, cl)]];
+        [body appendBytes:&nl length:1]; [body appendData:nd]; [body appendBytes:&pl length:1]; [body appendData:[g.passHash dataUsingEncoding:NSASCIIStringEncoding]];
+        NSString *e = nil;
+        if (!ts_list_ask(g.serverAddr, 1, body, &e)) {
+            NSAlert *a = [NSAlert new]; a.messageText = @"Your session isn't listed";
+            a.informativeText = [NSString stringWithFormat:@"%@\n\nFriends can still join with the session code.", e ?: @"The server didn't answer."];
+            [a addButtonWithTitle:@"Play"]; [a addButtonWithTitle:@"Cancel"];
+            if (!getenv("TS_LAUNCHER_TEST") && [a runModal] != NSAlertFirstButtonReturn) return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            Launcher *sl = wl; if (!sl) return;
-            if (stopped) {                                               /* cancelled: a server asked for and never used is stopped */
-                if (rid) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ NSString *e2 = nil; eg_stop(token, rid, &e2); });
-                return;
-            }
-            [ww endSheet:sheet];
-            if (!addr) { NSAlert *a = [NSAlert new]; a.messageText = @"Play Together"; a.informativeText = err ?: @"Couldn't get an online server."; [a runModal]; return; }
-            NSString *useCode = code.length ? code : gotCode;
-            if (rid) {                                                    /* the player's own: remembered, offered to stop when the game ends */
-                g.running = @{@"request_id": rid, @"address": addr, @"location": where ?: @"", @"started": @((long)time(0))};
-                [sl save];
-                if (!getenv("TS2_LAUNCHER_PLAY_WINDOW")) {
-                    NSAlert *a = [NSAlert new]; a.messageText = @"Your online server is ready";
-                    a.informativeText = [NSString stringWithFormat:@"%@%@. Friends choose Through an online server, Server from Edgegap, type this address, and the session code %@.",
-                                         addr, where.length ? [NSString stringWithFormat:@" (%@)", where] : @"", useCode];
-                    [a addButtonWithTitle:@"Copy and Play"]; [a addButtonWithTitle:@"Play"];
-                    if ([a runModal] == NSAlertFirstButtonReturn) { [NSPasteboard.generalPasteboard clearContents];
-                        [NSPasteboard.generalPasteboard setString:[NSString stringWithFormat:@"Server %@   Session code %@", addr, useCode] forType:NSPasteboardTypeString]; }
-                }
-            }
-            [sl launchWithServer:addr code:useCode];
-        });
-    });
-}
-/* The game, through the online server at `server` with session `code` when Play Together goes through one. */
-- (void)launchWithServer:(NSString *)server code:(NSString *)sessionCode
-{
-    TSGame *g = self.game;
-    NSString *mode = g.link.value;
-    BOOL coop = [mode hasPrefix:@"coop-"], hosts = [mode hasSuffix:@"host"], joins = [mode hasSuffix:@"join"];
-    BOOL viaServer = ![mode isEqual:@"off"] && [g.via.value isEqual:@"server"];
+    }
     if (!viaServer && joins && !g.peerAddr.length) {                     /* directly, a joiner needs the host's address */
         [self.view openPanel:2]; g.peerRow.activate();
         if (!g.peerAddr.length) return;
@@ -1924,35 +1778,17 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     setenv("RECOMP_ONLINE_VIA", viaServer ? "server" : "direct", 1);
     unsetenv("RECOMP_SYSLINK_HOST"); unsetenv("RECOMP_LOCKSTEP_PEER"); unsetenv("RECOMP_ONLINE_SERVER");
     unsetenv("RECOMP_SYSLINK_CODE"); unsetenv("RECOMP_LOCKSTEP_CODE");
-    NSString *useCode = viaServer ? sessionCode : g.code;
-    if (useCode.length) { setenv("RECOMP_SYSLINK_CODE", useCode.UTF8String, 1); setenv("RECOMP_LOCKSTEP_CODE", useCode.UTF8String, 1); }
+    if (g.code.length) { setenv("RECOMP_SYSLINK_CODE", g.code.UTF8String, 1); setenv("RECOMP_LOCKSTEP_CODE", g.code.UTF8String, 1); }
     NSString *port = [NSString stringWithFormat:@"%d", [self portOf:g]];
     setenv(coop ? "RECOMP_LOCKSTEP_PORT" : "RECOMP_SYSLINK_PORT", port.UTF8String, 1);
     if (viaServer) {                                                     /* everyone to the server; nothing asked of a router */
-        setenv("RECOMP_ONLINE_SERVER", server.UTF8String, 1);
+        setenv("RECOMP_ONLINE_SERVER", g.serverAddr.UTF8String, 1);
         setenv("RECOMP_SYSLINK_UPNP", "0", 1); setenv("RECOMP_LOCKSTEP_UPNP", "0", 1);
     } else {
         const char *up = hosts && [g.router.value isEqual:@"1"] ? "1" : "0";
         setenv("RECOMP_SYSLINK_UPNP", up, 1); setenv("RECOMP_LOCKSTEP_UPNP", up, 1);
         if (joins) setenv(coop ? "RECOMP_LOCKSTEP_PEER" : "RECOMP_SYSLINK_HOST", g.peerAddr.UTF8String, 1);
     }
-    {   /* the crash log keeps the server and the lobby out of a report (crash_log.m) */
-        NSMutableArray *priv = [NSMutableArray array];
-        for (NSString *addr in @[viaServer ? server : @"", g.serverAddr ?: @"", g.lobbyURL ?: @""]) {
-            NSString *a = eg_trim(addr); if (!a.length) continue;
-            [priv addObject:a];
-            NSString *h = [a containsString:@"://"] ? [NSURL URLWithString:a].host : [a componentsSeparatedByString:@":"].firstObject;
-            if (h.length && ![h isEqualToString:@"localhost"] && ![h hasPrefix:@"127."]) [priv addObject:h];
-        }
-        setenv("CRASHLOG_PRIVATE", [priv componentsJoinedByString:@"\n"].UTF8String, 1);
-    }
-    if (getenv("TS2_LAUNCHER_PLAY_WINDOW")) {                            /* tests: what the game would start with, without starting it */
-        for (NSString *n in @[@"RECOMP_ONLINE_VIA", @"RECOMP_ONLINE_SERVER", @"RECOMP_SYSLINK", @"RECOMP_LOCKSTEP_NET", @"RECOMP_SYSLINK_CODE", @"RECOMP_LOCKSTEP_CODE"])
-            printf("launcher: %s=%s\n", n.UTF8String, getenv(n.UTF8String) ?: "(unset)");
-        exit(0);
-    }
-    if (g.running && viaServer && [server isEqual:g.running[@"address"]])   /* the player's own server: offered to stop when the game ends */
-        eg_watch_spawn(g.running[@"request_id"], [g.running[@"location"] length] ? g.running[@"location"] : server, g.domainName);
     [self.window orderOut:nil];
     if (g.crash.index == 0) {   /* the crash log: this run noted (the process keeps its pid through execv), its output kept */
         NSString *dir = [g.dataPath stringByAppendingPathComponent:@"crash-logs"];
@@ -1973,8 +1809,8 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
 }
 @end
 
-/* Cut, Copy, Paste and Select All in the launcher's text boxes (a server's address, a token): Cocoa gives a text field
- * those keys only through an Edit menu, and the app has none until the game sets its own */
+/* Cut, Copy, Paste and Select All in the launcher's text boxes (a server's address, a session code): Cocoa gives a text
+ * field those keys only through an Edit menu, and the app has none until the game sets its own */
 static void launcher_edit_menu(NSString *app)
 {
     NSMenu *bar = [NSMenu new];
@@ -1996,6 +1832,21 @@ int main(int argc, const char **argv)
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         app.activationPolicy = NSApplicationActivationPolicyRegular;
+        if (getenv("TS_LIST_TEST")) {                                   /* testing: the session list's client against a server */
+            NSString *addr = @(getenv("TS_LIST_TEST")), *e = nil;
+            NSString *pass = getenv("TS_LIST_PASS") ? ts_room_hash(@(getenv("TS_LIST_PASS"))) : @"";
+            NSMutableData *b = [NSMutableData data]; uint8_t m = 1, cl = 8, nl = 9, pl = (uint8_t)pass.length;
+            [b appendBytes:&m length:1]; [b appendBytes:&cl length:1]; [b appendBytes:"test-ses" length:8];
+            [b appendBytes:&nl length:1]; [b appendBytes:"Test Room" length:9]; [b appendBytes:&pl length:1]; [b appendData:[pass dataUsingEncoding:NSASCIIStringEncoding]];
+            NSData *id_ = ts_list_ask(addr, 1, b, &e); printf("listed: %s\n", id_ ? [[NSString alloc] initWithData:id_ encoding:NSUTF8StringEncoding].UTF8String : e.UTF8String);
+            NSData *rooms = ts_list_ask(addr, 2, [NSData dataWithBytes:"\0" length:1], &e); printf("rooms: %s", rooms ? [[NSString alloc] initWithData:rooms encoding:NSUTF8StringEncoding].UTF8String : e.UTF8String);
+            for (NSString *try in @[@"", @"wrong", getenv("TS_LIST_PASS") ? @(getenv("TS_LIST_PASS")) : @""]) {
+                NSString *h = try.length ? ts_room_hash(try) : @""; NSMutableData *r = [[id_ ?: [NSData data] mutableCopy] ?: [NSMutableData data] mutableCopy]; uint8_t hl = (uint8_t)h.length;
+                [r appendBytes:&hl length:1]; [r appendData:[h dataUsingEncoding:NSASCIIStringEncoding]];
+                NSData *code = ts_list_ask(addr, 3, r, &e); printf("reveal(%s): %s\n", try.UTF8String, code ? [[NSString alloc] initWithData:code encoding:NSUTF8StringEncoding].UTF8String : e.UTF8String);
+            }
+            return 0;
+        }
         launcher_edit_menu(@"Timeslip");
         Launcher *l = [Launcher new]; app.delegate = l;
         [app run];

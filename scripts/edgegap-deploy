@@ -1,8 +1,0 @@
-#!/bin/sh
-# Start the online server on Edgegap and print its address (host:port) and request id.
-#   EDGEGAP_API_TOKEN=... ./scripts/edgegap-deploy [--ip <a player's public IP> ...]
-# With no --ip, your own public address places it. Players choose Through an online server, Server from Edgegap,
-# and type the printed host:port and the same session code.
-# Settings: recompose/tools/online_server/edgegap.json (EDGEGAP_APP / EDGEGAP_VERSION override its app and version).
-root=$(cd "$(dirname "$0")/.." && pwd)
-exec python3 "$root/recompose/tools/online_server/edgegap.py" deploy --config "$root/recompose/tools/online_server/edgegap.json" "$@"

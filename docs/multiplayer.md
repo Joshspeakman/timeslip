@@ -57,17 +57,17 @@ press at fixed times:
   without the server, played the match once with no crash.
 - The largest message in any match was 310 bytes.
 
-The online server can run on Fly.io (its `deploy.sh`) or on Edgegap, which
-starts a copy when one is wanted, near the players, and gives its address with
-a port of its own (`<id>.pr.edgegap.net:31504`). Play Together's *Server from*
-says which: Fly.io (an address typed), Edgegap (a running server's address and
-port), Edgegap Lobby (a group's lobby, edgegap-kit's, starts or finds the
-server and hands joiners the host's session code: nobody needs an account), or
-Your Edgegap (hosting starts one on the player's own account and offers to stop
-it when the game ends). Setting it up: `recompose/tools/online_server/README.md`,
-"On Edgegap"; from a terminal, `./scripts/edgegap-deploy` and
-`./scripts/edgegap-stop <request id>`; the *Edgegap server* workflow on
-`server-v*` tags registers new images. Online play still needs every copy on
+The online server can run on Fly.io (its `deploy.sh`), on Edgegap (a copy near
+the players, with an address and port of its own, `<id>.pr.edgegap.net:31504`),
+or anywhere; the launcher holds no account, key or token, only the server's
+address (`recompose/tools/online_server/README.md`; the game-servers repository
+has the Edgegap steps). Through a server, a host may list its session: Play
+Together's **Listing** Public puts it under **Find a Game** for everyone on that
+server, with its **Session name** and an optional **Password** (kept and sent as
+its hash only). Find a Game fills in the session code; for a session with a
+password the server gives the code only for the right one. (The Mac launcher
+has these rows; the Windows and Linux launcher, recompose's launcher.c, joins
+listed sessions by code as before.) Online play still needs every copy on
 the same build: a launcher or toolkit change moves the build id.
 
 ## How TS2's network code runs
