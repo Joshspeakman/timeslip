@@ -1216,7 +1216,7 @@ static NSUserDefaults *domain(NSString *bundleID)
         [rows addObject:g.serverRow];
         if (joins) [rows addObject:g.findRow];
         [rows addObject:g.codeRow];
-        if (hosts) { [rows addObject:g.listRow]; if ([g.listRow.value isEqual:@"public"]) [rows addObject:g.roomNameRow]; [rows addObject:g.passRow]; }
+        if (hosts) { [rows addObject:g.listRow]; if ([g.listRow.value isEqual:@"public"]) [rows addObjectsFromArray:@[g.roomNameRow, g.passRow]]; }   /* (private: the code is the key) */
     }
     else if (!off) {
         if (joins) [rows addObject:g.peerRow];
