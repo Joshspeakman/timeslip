@@ -65,10 +65,10 @@ has the Edgegap steps). Through a server, a host may list its session: Play
 Together's **Listing** Public puts it under **Find a Game** for everyone on that
 server, with its **Session name** and an optional **Password** (kept and sent as
 its hash only). Find a Game fills in the session code; for a session with a
-password the server gives the code only for the right one. (The Mac launcher
-has these rows; the Windows and Linux launcher, recompose's launcher.c, joins
-listed sessions by code as before.) Online play still needs every copy on
-the same build: a launcher or toolkit change moves the build id.
+password the server gives the code only for the right one. The Mac launcher
+and the Windows and Linux launcher (recompose's launcher.c, net_session.c) have
+the same rows and words. Online play still needs every copy on the same build:
+a launcher or toolkit change moves the build id.
 
 ## How TS2's network code runs
 
