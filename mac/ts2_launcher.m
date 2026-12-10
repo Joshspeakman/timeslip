@@ -917,7 +917,7 @@ static BOOL off_word(NSString *v)
 @property TSRow *via, *peerRow, *serverRow, *codeRow, *portRow, *joinCodeRow; @property TSPanel *netPanel;
 /* the online server's session list (tools/online_server, 'X' 'P'): a host's Listing (private or public), its name and
  * its password (kept as its hash only); a joiner's Find a Game */
-@property TSRow *listRow, *roomNameRow, *passRow, *findRow; @property NSString *roomName, *passHash;
+@property TSRow *listRow, *roomNameRow, *passRow, *findRow, *startRow; @property NSString *roomName, *passHash;
 @property NSString *serverAddr, *code, *sysPort, *coopPort;   /* code: the session code through a server, the join code directly */
 @end
 @implementation TSGame
@@ -1186,6 +1186,9 @@ static NSUserDefaults *domain(NSString *bundleID)
                             ^{ [wl askText:@"Session name" info:@"What Find a Game shows (up to 32 letters)." placeholder:@"Timeslip game" key:@"roomName"]; });
     g.passRow = textRow(@"Password", @"Friends type it to join through Find a Game; only its hash is kept, here and at the server. Empty: none.", @"none", @"passHash",
                         ^NSString * { return wg.passHash.length ? @"Password set" : @""; }, ^{ [wl askPassword]; });
+    /* Play Together starts its own game: the main PLAY is always a solo game, whatever is set here */
+    g.startRow = textRow(@"Start Game", @"Starts the game in this Play Together session: hosting it or joining it, as set above.", @"press to start", @"startGame",
+                         ^NSString * { return @""; }, ^{ [wl playTogether]; });
     g.findRow = textRow(@"Find a Game", @"Public sessions on this server: pick one, and its session code is filled in.", @"press to look", @"findGame",
                         ^NSString * { return @""; }, ^{ [wl findGame]; });
     NSString *upnp = c[@"syslink_upnp"] ? (off_word(c[@"syslink_upnp"]) ? @"0" : @"1") : stored[@"upnp"] ? ([stored[@"upnp"] boolValue] ? @"1" : @"0") : nil;
@@ -1227,6 +1230,7 @@ static NSUserDefaults *domain(NSString *bundleID)
         if (!coop) [rows addObject:g.joinCodeRow];
         if (hosts) [rows addObject:g.router];
     }
+    if (!off) [rows addObject:g.startRow];                               /* last: everything it needs is above it */
     g.netPanel.rows = rows;
     if (self.view.open == 2 && self.view.rowFocus >= (NSInteger)rows.count) self.view.rowFocus = (NSInteger)rows.count - 1;
     if (hosts && !server && [g.router.value isEqual:@"1"]) [self probeRouter];
@@ -1649,7 +1653,10 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
         [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(shot) atomically:YES];
         exit(0);
     }
-    if (getenv("TS2_LAUNCHER_PLAY")) { [self play]; return; }    /* development: Play at once, no window to take the focus */
+    if (getenv("TS2_LAUNCHER_PLAY")) {                            /* development: Play at once, no window to take the focus; */
+        if (!strcmp(getenv("TS2_LAUNCHER_PLAY"), "together")) [self playTogether]; else [self play];   /* "together": Start Game */
+        return;
+    }
     NSWindow *w = [[NSWindow alloc] initWithContentRect:root.frame styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskFullSizeContentView
                                                 backing:NSBackingStoreBuffered defer:NO];
     w.releasedWhenClosed = NO; w.titlebarAppearsTransparent = YES; w.titleVisibility = NSWindowTitleHidden; w.movableByWindowBackground = YES;
@@ -1732,7 +1739,11 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     [d synchronize];
     [self netRows:g];
 }
-- (void)play
+/* PLAY: always a solo game. Play Together's own Start Game (playTogether) is the only way into a network session, so
+ * what Play Together was last set to never changes what PLAY does. */
+- (void)play { [self start:NO]; }
+- (void)playTogether { [self start:YES]; }
+- (void)start:(BOOL)together
 {
     TSGame *g = self.game;
     if (!g.ready) {
@@ -1740,7 +1751,8 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
         a.informativeText = [NSString stringWithFormat:@"Its %@.", g.missing]; [a runModal]; return;
     }
     [self save];
-    NSString *mode = g.link.value;
+    NSString *mode = together ? g.link.value : @"off";
+    if (together && [mode isEqual:@"off"]) { [self.view openPanel:2]; return; }   /* nothing to start together */
     BOOL coop = [mode hasPrefix:@"coop-"], hosts = [mode hasSuffix:@"host"], joins = [mode hasSuffix:@"join"];
     BOOL viaServer = ![mode isEqual:@"off"] && [g.via.value isEqual:@"server"];
     if (viaServer && (!g.serverAddr.length || g.code.length < 4)) {    /* a server needs both: never a quiet fallback to direct */
@@ -1778,7 +1790,7 @@ static void extras_in(NSString *dir, NSMutableArray<NSMutableDictionary *> *out)
     setenv("RECOMP_ONLINE_VIA", viaServer ? "server" : "direct", 1);
     unsetenv("RECOMP_SYSLINK_HOST"); unsetenv("RECOMP_LOCKSTEP_PEER"); unsetenv("RECOMP_ONLINE_SERVER");
     unsetenv("RECOMP_SYSLINK_CODE"); unsetenv("RECOMP_LOCKSTEP_CODE");
-    if (g.code.length) { setenv("RECOMP_SYSLINK_CODE", g.code.UTF8String, 1); setenv("RECOMP_LOCKSTEP_CODE", g.code.UTF8String, 1); }
+    if (together && g.code.length) { setenv("RECOMP_SYSLINK_CODE", g.code.UTF8String, 1); setenv("RECOMP_LOCKSTEP_CODE", g.code.UTF8String, 1); }
     NSString *port = [NSString stringWithFormat:@"%d", [self portOf:g]];
     setenv(coop ? "RECOMP_LOCKSTEP_PORT" : "RECOMP_SYSLINK_PORT", port.UTF8String, 1);
     if (viaServer) {                                                     /* everyone to the server; nothing asked of a router */

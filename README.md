@@ -290,8 +290,9 @@ in one session. In the launcher's Play Together:
 - Join code. Optional. If the host sets one, only players who enter the same
   word can join.
 
-Then everyone starts the game and opens System Link from its own menus, as on
-a console. Any player can host the game there, not only the one who hosts the
+Then everyone presses **Start Game**, the last row of Play Together, and opens
+System Link from the game's own menus, as on a console. (Play, on the main
+menu, always starts a game on your own.) Any player can host the game there, not only the one who hosts the
 session. The session ends when its host quits.
 
 ### Through an online server
@@ -327,8 +328,9 @@ Arcade. Both machines run the whole game and send each other only the
 controllers, and each player has the whole screen. In Play Together one player
 chooses **Host online co-op** and the other **Join online co-op** with the
 host's address (UDP port 27620, opened on the host's side as for System Link),
-or both connect through an online server as above. Then choose two players in
-the game's own menus, as on one console.
+or both connect through an online server as above, and both press **Start
+Game** in Play Together. Then choose two players in the game's own menus, as on
+one console.
 
 Both copies must be the same build. The settings that change the game
 (widescreen, field of view, crosshair, the co-op view) are the host's for the

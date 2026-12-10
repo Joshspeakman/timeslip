@@ -18,7 +18,8 @@ Windows launcher (recompose's `launcher_hero.inc`); then the recompiled game you
   cannot start gives way to Metal, and an old settings file's `renderer = vulkan` stays Metal (only `moltenvk` picks it).
 - **Controls**: Keyboard & Mouse (mouse look) or Controller, mouse speed, the crosshair, and the game's own keys.
 - **Play Together**: System Link (host or join) and online co-op (host or join), the host's address, whether to open
-  the router (UPnP) when hosting, and this Mac's own address to give the other player.
+  the router (UPnP) when hosting, and this Mac's own address to give the other player; its last row, **Start Game**,
+  starts the game in that session. Play, on the main menu, always starts a game on your own.
 - **Saves**, **Updates**: the newest GitHub release (pre-releases included), fetched and both games rebuilt from your
   copies (`mac/update.sh`; `tools/update_windows.ps1` is the Windows one, with the same rules).
 
@@ -66,7 +67,7 @@ the game's output goes to `timeslip.log` in its data folder (when it is not star
 `TS2_LAUNCHER_SHOT=<png>` renders the window to an image (`TS2_LAUNCHER_GAME=ts2|fp` picks the game,
 `TS2_LAUNCHER_FOCUS=<n>` focuses a menu item, `TS2_LAUNCHER_EXTRAS=1` opens Extras, `TS2_LAUNCHER_PANEL=0-3` opens Graphics, Controls, Play Together or Advanced, `TS2_LAUNCHER_ROWFOCUS=-1`
 focuses a panel's title-bar button, `TS2_LAUNCHER_HOVER=<code>` lights an item); `TS2_LAUNCHER_PLAY=1` presses Play
-without showing the window. For a test that leaves your own settings alone: `TS2_CONF_DIR=<dir>` (the settings files,
+(a solo game) without showing the window; `TS2_LAUNCHER_PLAY=together` presses Play Together's Start Game. For a test that leaves your own settings alone: `TS2_CONF_DIR=<dir>` (the settings files,
 and `launcher_game.txt` in its parent), `TS2_LAUNCHER_PREFS=<prefix>` (the launcher's own settings domains),
 `TS2_DATA_PATH_TS2` / `TS2_DATA_PATH_FP=<dir>` (a test copy of a game folder: the game saves into it). Every other
 `RECOMP_*` variable passes through to the game.

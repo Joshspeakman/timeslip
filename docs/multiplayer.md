@@ -165,7 +165,9 @@ each with their own machine's controller 1.
 
 In the launcher's Play Together, one player chooses **Host online co-op**
 and the other **Join online co-op** with the host's address (the router is
-opened on the host's side, as for System Link). Or without the launcher:
+opened on the host's side, as for System Link), and both press **Start Game**,
+the last row of Play Together (the main menu's Play is for playing alone). Or
+without the launcher:
 
 ```text
 host:  RECOMP_LOCKSTEP_NET=host                 (UDP 27620)
